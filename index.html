@@ -9,14 +9,9 @@
 <!-- ExcelJS (untuk download Excel ber-styling). SheetJS versi gratis tidak
      mendukung warna/border sel, jadi paket ini memakai ExcelJS. -->
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<!-- config.js bersifat opsional saat pengembangan lokal. Di GitHub Pages,
-     buat file ini dari config.js.example dan isi URL + anon key Supabase.
-     Kalau file tidak ada, aplikasi tetap menampilkan panduan pengaturan. -->
-<script src="./config.js"></script>
-<!-- Supabase UMD (classic script, seperti ExcelJS di atas). Kalau CDN ini
-     gagal dimuat, app.js tetap jalan dan mencoba dynamic import sebagai
-     fallback — UI tidak pernah mati karena CDN. -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<!-- TANPA LOGIN (9 Des 2026): data tersimpan di localStorage perangkat
+     masing-masing. Tidak ada config dan tidak ada library server yang
+     dimuat. Satu-satunya CDN adalah ExcelJS di atas. -->
 </head>
 <body>
 <header class="topbar">
@@ -29,7 +24,7 @@
   </div>
   <div class="top-actions">
     <button id="themeBtn" class="btn ghost" type="button" title="Ganti tema">🌙</button>
-    <button id="logoutBtn" class="btn ghost hidden" type="button">Keluar</button>
+    <button id="switchProfileBtn" class="btn ghost hidden" type="button">Ganti Profil</button>
   </div>
 </header>
 
@@ -37,35 +32,30 @@
   <div id="setupBanner" class="banner warn hidden" role="alert"></div>
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <!-- ============ AUTH ============ -->
-  <section id="authView" class="auth-view">
+  <!-- ============ PILIH PROFIL (tanpa login) ============ -->
+  <section id="profileView" class="auth-view">
     <div class="auth-logo" aria-hidden="true">💪</div>
     <h1 class="auth-title">MAKAN.<br>SURPLUS.<br><span class="accent-text">NAIK MASSA.</span></h1>
     <p class="auth-sub">Naikin berat badan dengan terukur — hitung kalori, atur protein, dan pantau progresmu tiap hari.</p>
-    <div class="auth-tabs" role="tablist" aria-label="Masuk atau daftar">
-      <button id="modeLoginBtn" class="auth-tab active" type="button">Masuk</button>
-      <button id="modeRegisterBtn" class="auth-tab" type="button">Daftar</button>
+    <p class="muted small" style="margin-bottom:16px">Tanpa login dan tanpa akun. Data tersimpan di perangkat ini saja, terpisah per profil. Cadangkan berkala supaya tidak hilang bila ganti HP atau hapus cache.</p>
+    <h2>Profil di perangkat ini</h2>
+    <div id="profileList" class="list" style="margin-bottom:20px"></div>
+    <div class="card" style="margin-bottom:0">
+      <h3>Buat profil baru</h3>
+      <form id="createProfileForm">
+        <label>Nama tampilan
+          <input id="newProfileName" type="text" placeholder="contoh: Pochiie" required maxlength="50">
+        </label>
+        <p id="profilePickerError" class="error hidden"></p>
+        <button class="btn primary auth-submit" type="submit">Buat profil</button>
+      </form>
     </div>
-    <form id="authForm">
-      <label>Username
-        <input id="authUsername" type="text" autocomplete="username" placeholder="contoh: pochiie" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" title="Huruf, angka, dan underscore saja">
-      </label>
-      <label id="authDisplayNameLabel" class="hidden">Nama tampilan
-        <input id="authDisplayName" type="text" autocomplete="nickname" placeholder="Nama yang tampil di dashboard (saat daftar)">
-      </label>
-      <label>Kata sandi
-        <input id="authPassword" type="password" autocomplete="current-password" placeholder="Minimal 6 karakter" required minlength="6">
-      </label>
-      <p id="authError" class="error hidden"></p>
-      <button id="loginBtn" class="btn primary auth-submit" type="submit">Masuk</button>
-      <p class="muted small">Username tidak bisa diubah setelah daftar. Kata sandi minimal 6 karakter.</p>
-    </form>
   </section>
 
   <!-- ============ ONBOARDING ============ -->
   <section id="onboardingView" class="card hidden">
     <h1>Atur profil bulkingmu</h1>
-    <p class="muted">Isi sekali saja. Target kalori dan proteinmu dihitung otomatis dari data ini.</p>
+    <p class="muted">Isi sekali saja untuk profil ini. Target kalori dan proteinmu dihitung otomatis dari data ini.</p>
     <form id="profileForm">
       <div class="grid2">
         <label>Nama tampilan <input id="displayName" type="text" required maxlength="50"></label>
@@ -229,7 +219,7 @@
           <button id="editProfileBtn" class="btn secondary" type="button">Ubah profil</button>
           <button id="excelBtn" class="btn primary" type="button">⬇ Download Excel (.xlsx)</button>
         </div>
-        <p class="muted small">File Excel berisi 4 sheet: Ringkasan, Log Makanan, Ringkasan Harian, dan Berat Badan — khusus akunmu.</p>
+        <p class="muted small">File Excel berisi 4 sheet: Ringkasan, Log Makanan, Ringkasan Harian, dan Berat Badan — khusus profil ini.</p>
         <p id="excelStatus" class="muted small"></p>
         <hr>
         <h3>Laporan bulanan</h3>
@@ -239,6 +229,22 @@
           <button id="monthlyBtn" class="btn primary" type="button">⬇ Download Laporan Bulanan (.xlsx)</button>
         </div>
         <p id="monthlyStatus" class="muted small"></p>
+      </div>
+      <div class="card">
+        <h3>Ganti profil</h3>
+        <p class="muted small">Setiap profil punya data sendiri (makanan, berat, latihan). Beralih profil akan mengganti seluruh dashboard dan log.</p>
+        <div id="profileSwitchList" class="list" style="margin-bottom:12px"></div>
+        <button id="newProfileBtn" class="btn secondary" type="button">+ Buat profil baru</button>
+      </div>
+      <div class="card">
+        <h3>Cadangan data (pindah HP)</h3>
+        <p class="muted small">Data tersimpan di perangkat ini. Cadangkan berkala supaya tidak hilang bila ganti HP atau hapus cache. File cadangan berisi SEMUA profil di perangkat ini.</p>
+        <div class="row">
+          <button id="backupBtn" class="btn primary" type="button">⬇ Cadangkan data (.json)</button>
+          <button id="restoreBtn" class="btn secondary" type="button">⬆ Pulihkan cadangan (.json)</button>
+          <input id="restoreFile" type="file" accept=".json,application/json" class="hidden">
+        </div>
+        <p id="backupStatus" class="muted small"></p>
       </div>
     </div>
 
@@ -253,12 +259,11 @@
 </main>
 
 <footer class="footer muted small">
-  Bulking Tracker — datamu tersimpan per akun di Supabase, dengan Row Level Security aktif.
+  Bulking Tracker — tanpa login: datamu tersimpan di perangkat ini dan terpisah per profil.
 </footer>
 
-<!-- app.js sengaja classic script (bukan type="module"): static import
-     ESM dari CDN yang gagal akan mematikan seluruh modul sebelum listener
-     UI terpasang. Supabase dimuat non-blokir dari dalam app.js. -->
+<!-- app.js adalah classic script tanpa import dari CDN apa pun:
+     semua data di localStorage, jadi aplikasi jalan walau offline. -->
 <script src="./app.js"></script>
 </body>
 </html>

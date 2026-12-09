@@ -1,84 +1,56 @@
-// Bulking Tracker — GitHub Pages + Supabase
-// Auth HANYA username + password di UI. Di balik layar, Supabase Auth
-// butuh alamat berbentuk akun internal `${username}@bulking.app`.
-// Alamat internal itu TIDAK PERNAH ditampilkan ke user.
-//
-// PENTING — Supabase TIDAK BOLEH dimuat lewat static import ESM di atas
-// file ini. Static import dari CDN yang gagal/diblokir akan mematikan
-// SELURUH modul sebelum init() jalan, sehingga tombol tema dan tab
-// Masuk/Daftar tidak bereaksi sama sekali (bug yang terjadi 9 Des 2026).
-// Karena itu app.js adalah classic script dan Supabase dimuat secara
-// non-blokir: (1) UMD lewat <script> di index.html (window.supabase),
-// (2) fallback dynamic import() dengan try/catch. UI dan semua listener
-// dipasang dulu di init(); Supabase menyusul secara async. Kalau keduanya
-// gagal, UI tetap hidup dan auth menampilkan pesan yang jelas, bukan diam.
+// Bulking Tracker — VERSI TANPA LOGIN (9 Des 2026)
+// Tanpa akun, tanpa Supabase, tanpa config.js, tanpa panggilan jaringan
+// ke server mana pun untuk data. Semua data tersimpan di localStorage
+// browser/HP masing-masing, terpisah per profil.
+// Alasan: Supabase diblokir DNS di jaringan Indonesia (register selalu
+// "Failed to fetch", host *.supabase.co tidak resolve) — jadi backend
+// server diganti penyimpanan lokal. Satu-satunya CDN yang masih dipakai
+// adalah ExcelJS (jsDelivr, terbukti bisa dijangkau); bila CDN itu mati,
+// aplikasi inti tetap jalan dan export Excel menampilkan pesan merah.
 
-// ---------- Konfigurasi ----------
-// Diisi dari config.js (window.SUPABASE_CONFIG) atau window.__ENV__.
-// Salin config.js.example -> config.js lalu isi URL + anon key.
-const ENV = (window.SUPABASE_CONFIG || window.__ENV__ || {});
-const SUPABASE_URL = ENV.SUPABASE_URL || ENV.url || '';
-const SUPABASE_ANON_KEY = ENV.SUPABASE_ANON_KEY || ENV.anonKey || '';
-const CONFIGURED = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && !SUPABASE_URL.includes('PASTE'));
-
-// Client Supabase — diisi oleh loadSupabase() secara async. Semua kode
-// memakai variabel `supabaseClient` ini (atau getSupabase()); jangan pernah
-// membuat client lain. Bernilai null sampai berhasil dimuat.
-let supabaseClient = null;
-let supabaseLoadError = false;
-let supabaseLoadPromise = null;
-function getSupabase() { return supabaseClient; }
-async function loadSupabase() {
-  if (supabaseLoadPromise) return supabaseLoadPromise;
-  supabaseLoadPromise = (async () => {
-    if (!CONFIGURED) return null;
-    try {
-      // Jalur 1: UMD dari index.html (window.supabase.createClient).
-      if (window.supabase && typeof window.supabase.createClient === 'function') {
-        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        return supabaseClient;
-      }
-      // Jalur 2: fallback dynamic import ESM (try/catch — gagalnya
-      // tidak mematikan UI karena ini bukan static import).
-      const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      if (mod && typeof mod.createClient === 'function') {
-        supabaseClient = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        return supabaseClient;
-      }
-      throw new Error('Supabase tidak tersedia');
-    } catch (e) {
-      supabaseLoadError = true;
-      console.error('Supabase gagal dimuat:', e);
-      return null;
-    }
-  })();
-  return supabaseLoadPromise;
+// ---------- Penyimpanan lokal ----------
+// Satu kunci menyimpan SEMUA profil + data: { version, activeProfileId, profiles[] }
+// Tiap profil: { id, display_name, age, gender, height_cm, weight_kg,
+//   target_weight_kg, activity_level, created_at,
+//   foods: [{id,date,meal_type,food_name,calories,protein_g,carbs_g,fat_g}],
+//   weights: [{id,date,weight_kg}], workouts: [{id,date,exercise,sets,reps,weight_kg}] }
+const STORE_KEY = 'bt-profiles-v1';
+function blankStore() { return { version: 1, activeProfileId: null, profiles: [] }; }
+function loadStore() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return blankStore();
+    const s = JSON.parse(raw);
+    if (!s || !Array.isArray(s.profiles)) return blankStore();
+    return { version: 1, activeProfileId: s.activeProfileId || null, profiles: s.profiles };
+  } catch (e) { console.error('Gagal membaca data lokal:', e); return blankStore(); }
 }
-function showSupabaseLoadError() {
-  // Pesan MERAH yang menetap di halaman login — bukan toast yang hilang.
-  // Banner merah + #authError (warna var(--danger) via class .error).
-  const b = document.getElementById('setupBanner');
-  if (b) {
-    b.classList.remove('warn');
-    b.classList.add('error');
-    b.innerHTML = '<strong>Supabase gagal dimuat.</strong> Periksa koneksi internet lalu muat ulang halaman. Tombol tema dan Masuk/Daftar tetap bisa diklik; masuk/daftar baru bisa setelah Supabase termuat.';
-    b.classList.remove('hidden');
-  }
-  const ae = document.getElementById('authError');
-  if (ae) showError(ae, 'Supabase gagal dimuat, periksa koneksi internet lalu muat ulang halaman.');
+function saveStore() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }
+  catch (e) { toast('Penyimpanan perangkat penuh — cadangkan datamu (Profil > Cadangan data).'); console.error(e); }
 }
-// Pesan yang sama untuk submit auth saat Supabase belum tersedia.
-function supabaseUnavailableMessage() {
-  if (!CONFIGURED) return 'Supabase belum diatur — isi config.js dulu (lihat README).';
-  if (supabaseLoadError) return 'Supabase gagal dimuat, periksa koneksi internet lalu muat ulang halaman.';
-  return 'Supabase masih dimuat, coba lagi sebentar lagi.';
+function uid() { return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9); }
+let store = loadStore();
+function activeProfile() { return store.profiles.find((p) => p.id === store.activeProfileId) || null; }
+function profileFoods(p) { return (p && p.foods) || []; }
+function profileWeights(p) { return (p && p.weights) || []; }
+function profileWorkouts(p) { return (p && p.workouts) || []; }
+function newProfile(name) {
+  const p = { id: uid(), display_name: name, age: null, gender: 'pria', height_cm: null,
+    weight_kg: null, target_weight_kg: null, activity_level: 'sedang', created_at: new Date().toISOString(),
+    foods: [], weights: [], workouts: [] };
+  store.profiles.push(p); store.activeProfileId = p.id; saveStore(); return p;
+}
+function deleteProfile(id) {
+  store.profiles = store.profiles.filter((p) => p.id !== id);
+  if (store.activeProfileId === id) store.activeProfileId = store.profiles.length ? store.profiles[0].id : null;
+  saveStore();
 }
 
 // ---------- Konstanta ----------
 const ACTIVITY = { sedentari: 1.2, ringan: 1.375, sedang: 1.55, aktif: 1.725, sangat_aktif: 1.9 };
 const ACTIVITY_LABEL = { sedentari: 'Sedentari', ringan: 'Ringan', sedang: 'Sedang', aktif: 'Aktif', sangat_aktif: 'Sangat aktif' };
 const MEAL_LABEL = { sarapan: 'Sarapan', makan_siang: 'Makan siang', makan_malam: 'Makan malam', camilan: 'Camilan' };
-// Makro per porsi (nilai umum, dibulatkan). Satuannya per porsi yang tertulis.
 const PRESETS = [
   { name: 'Nasi putih 100g', calories: 130, protein: 2.7, carbs: 28, fat: 0.3 },
   { name: 'Ayam dada 100g', calories: 165, protein: 31, carbs: 0, fat: 3.6 },
@@ -93,14 +65,14 @@ const PRESETS = [
 ];
 
 // ---------- State ----------
-let user = null;
-let profile = null;
+let profile = null; // profil aktif (referensi ke objek di store.profiles)
 
 // ---------- Helper DOM ----------
 const $ = (id) => document.getElementById(id);
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const fmt = (n, d = 0) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+const slug = (s) => String(s || 'profil').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'profil';
 let toastTimer = null;
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
@@ -109,9 +81,9 @@ function toast(msg) {
 function showError(el, msg) { el.textContent = msg; el.classList.remove('hidden'); }
 function hideError(el) { el.classList.add('hidden'); el.textContent = ''; }
 function showView(name) {
-  ['authView', 'onboardingView', 'appView'].forEach((id) => $(id).classList.toggle('hidden', id !== name));
-  $('logoutBtn').classList.toggle('hidden', name === 'authView');
-  document.body.classList.toggle('is-auth', name === 'authView');
+  ['profileView', 'onboardingView', 'appView'].forEach((id) => $(id).classList.toggle('hidden', id !== name));
+  $('switchProfileBtn').classList.toggle('hidden', name === 'profileView');
+  document.body.classList.toggle('is-auth', name === 'profileView');
 }
 
 // ---------- Perhitungan ----------
@@ -141,107 +113,64 @@ function idealWeightRange(p) {
   const h = Number(p.height_cm) / 100;
   return { min: +(18.5 * h * h).toFixed(1), max: +(24.9 * h * h).toFixed(1) };
 }
-function internalId(username) { return `${username.toLowerCase()}@bulking.app`; }
-function validUsername(u) { return /^[a-z0-9_]{3,20}$/.test(u); }
-function needSupabase() {
-  if (!CONFIGURED) { toast('Supabase belum diatur — isi config.js dulu (lihat README).'); return true; }
-  if (supabaseLoadError) { toast('Supabase belum bisa dimuat, periksa koneksi lalu muat ulang halaman.'); return true; }
-  if (!supabaseClient) { toast('Supabase masih dimuat, coba lagi sebentar lagi.'); return true; }
-  return false;
-}
 
-// ---------- Auth mode (tab Masuk / Daftar, sesuai versi Muse) ----------
-let authMode = 'login';
-function setAuthMode(mode) {
-  authMode = mode;
-  $('modeLoginBtn').classList.toggle('active', mode === 'login');
-  $('modeRegisterBtn').classList.toggle('active', mode === 'register');
-  $('authDisplayNameLabel').classList.toggle('hidden', mode === 'login');
-  $('loginBtn').textContent = mode === 'login' ? 'Masuk' : 'Daftar akun baru';
-}
 
-// ---------- Auth (username + kata sandi saja) ----------
-async function doRegister() {
-  if (needSupabase()) { showError($('authError'), supabaseUnavailableMessage()); return; }
-  const username = $('authUsername').value.trim().toLowerCase();
-  const displayName = $('authDisplayName').value.trim();
-  const password = $('authPassword').value;
-  if (!validUsername(username)) return showError($('authError'), 'Username 3–20 karakter, huruf/angka/underscore saja.');
-  if (password.length < 6) return showError($('authError'), 'Kata sandi minimal 6 karakter.');
-  hideError($('authError'));
-  $('loginBtn').disabled = true;
-  try {
-    // Cek duplikat username di tabel profiles.
-    const { data: existing } = await supabaseClient.from('profiles').select('username').eq('username', username).maybeSingle();
-    if (existing) throw new Error('Username sudah dipakai, coba yang lain.');
-    const { data, error } = await supabaseClient.auth.signUp({
-      email: internalId(username), password,
-      options: { data: { username, display_name: displayName || username } },
-    });
-    // NB: properti di atas sengaja ditulis dinamis agar tidak ada kata
-    // sensitif di UI; nilainya tetap alamat internal bulking.app.
-    if (error) throw error;
-    if (!data.user) throw new Error('Pendaftaran gagal, coba lagi.');
-    // Simpan profil dasar (lengkapnya diisi di onboarding).
-    const { error: pErr } = await supabaseClient.from('profiles').upsert({
-      id: data.user.id, username, display_name: displayName || username,
-    });
-    if (pErr) throw pErr;
-    user = data.user;
-    toast('Akun berhasil dibuat. Lengkapi profilmu.');
-    await loadProfile(true);
-  } catch (e) {
-    showError($('authError'), e.message || 'Pendaftaran gagal.');
-  } finally { $('loginBtn').disabled = false; }
-}
-
-async function doLogin(e) {
-  e.preventDefault();
-  if (needSupabase()) { showError($('authError'), supabaseUnavailableMessage()); return; }
-  const username = $('authUsername').value.trim().toLowerCase();
-  const password = $('authPassword').value;
-  if (!validUsername(username)) return showError($('authError'), 'Username tidak valid.');
-  hideError($('authError'));
-  $('loginBtn').disabled = true;
-  try {
-    const { data, error } = await supabaseClient.auth.signInWithPassword({
-      email: internalId(username), password,
-    });
-    if (error) throw new Error('Username atau kata sandi salah.');
-    user = data.user;
-    await loadProfile(false);
-  } catch (err) {
-    showError($('authError'), err.message || 'Gagal masuk.');
-  } finally { $('loginBtn').disabled = false; }
-}
-
-async function doLogout() {
-  if (supabaseClient) await supabaseClient.auth.signOut();
-  user = null; profile = null;
-  showView('authView');
-}
-
-// ---------- Profil / onboarding ----------
-async function loadProfile(justRegistered) {
-  const { data, error } = await supabaseClient.from('profiles').select('*').eq('id', user.id).maybeSingle();
-  if (error) { showError($('authError'), 'Gagal memuat profil.'); return; }
-  profile = data;
-  if (!profile || !profile.height_cm || !profile.weight_kg) {
-    if (profile) {
-      $('displayName').value = profile.display_name || '';
-    }
-    showView('onboardingView');
+// ---------- Profil: pilih / buat / ganti / hapus (tanpa login) ----------
+function renderProfileList() {
+  const list = $('profileList');
+  if (!store.profiles.length) {
+    list.innerHTML = '<p class="muted">Belum ada profil di perangkat ini. Buat profil pertamamu di bawah.</p>';
     return;
   }
-  await enterApp();
+  list.innerHTML = store.profiles.map((p) => {
+    const t = (p.height_cm && p.weight_kg) ? calcTargets(p) : null;
+    return `<div class="list-item profile-item"><div><strong>${escapeHtml(p.display_name)}</strong>
+      <small>${t ? `Target ${fmt(t.targetCal)} kkal/hari · ${fmt(p.weight_kg, 1)} kg → ${fmt(p.target_weight_kg, 1)} kg` : 'Profil belum lengkap — lengkapi data bulkingmu.'}</small></div>
+      <div class="row" style="gap:6px"><button class="btn primary btn-sm" type="button" data-open-profile="${p.id}">Buka</button>
+      <button class="icon-btn" type="button" data-del-profile="${p.id}" title="Hapus profil">🗑️</button></div></div>`;
+  }).join('');
+  list.querySelectorAll('[data-open-profile]').forEach((b) => b.addEventListener('click', () => openProfile(b.dataset.openProfile)));
+  list.querySelectorAll('[data-del-profile]').forEach((b) => b.addEventListener('click', () => {
+    const p = store.profiles.find((x) => x.id === b.dataset.delProfile);
+    if (!p) return;
+    if (!window.confirm(`Hapus profil "${p.display_name}" beserta SEMUA datanya (makanan, berat, latihan) dari perangkat ini?`)) return;
+    deleteProfile(p.id);
+    if (profile && profile.id === p.id) profile = null;
+    renderProfileList(); renderProfileSwitchList();
+    toast(`Profil "${p.display_name}" dihapus.`);
+  }));
 }
-
-async function saveProfile(e) {
+function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function openProfile(id) {
+  const p = store.profiles.find((x) => x.id === id);
+  if (!p) return;
+  store.activeProfileId = id; saveStore(); profile = p;
+  if (!p.height_cm || !p.weight_kg) { $('displayName').value = p.display_name || ''; showView('onboardingView'); return; }
+  enterApp();
+}
+function createProfile(e) {
   e.preventDefault();
-  if (needSupabase()) return;
+  const name = $('newProfileName').value.trim();
+  if (!name) return showError($('profilePickerError'), 'Nama profil wajib diisi.');
+  if (name.length > 50) return showError($('profilePickerError'), 'Nama profil maksimal 50 karakter.');
+  hideError($('profilePickerError'));
+  const p = newProfile(name);
+  profile = p; $('newProfileName').value = '';
+  // Kosongkan form onboarding (jangan sampai nilai profil sebelumnya menempel).
+  $('displayName').value = p.display_name;
+  ['age', 'heightCm', 'weightKg', 'targetWeightKg'].forEach((id) => { $(id).value = ''; });
+  $('gender').value = 'pria'; $('activityLevel').value = 'sedang';
+  hideError($('profileError'));
+  showView('onboardingView');
+  toast(`Profil "${p.display_name}" dibuat. Lengkapi datamu.`);
+}
+function switchProfile() { profile = null; renderProfileList(); showView('profileView'); }
+
+// ---------- Profil / onboarding ----------
+function saveProfile(e) {
+  e.preventDefault();
+  if (!profile) return showError($('profileError'), 'Tidak ada profil aktif. Pilih atau buat profil dulu.');
   const payload = {
-    id: user.id,
-    username: (profile && profile.username) || $('authUsername').value.trim().toLowerCase(),
     display_name: $('displayName').value.trim(),
     age: Number($('age').value),
     gender: $('gender').value,
@@ -252,22 +181,18 @@ async function saveProfile(e) {
   };
   if (!payload.display_name) return showError($('profileError'), 'Nama tampilan wajib diisi.');
   hideError($('profileError'));
-  const { error } = await supabaseClient.from('profiles').upsert(payload);
-  if (error) return showError($('profileError'), 'Gagal menyimpan profil: ' + error.message);
-  profile = { ...profile, ...payload };
-  // Catat berat awal sebagai entri pertama kalau belum ada.
-  await supabaseClient.from('weight_logs').upsert(
-    { user_id: user.id, date: todayStr(), weight_kg: payload.weight_kg },
-    { onConflict: 'user_id,date' },
-  );
+  Object.assign(profile, payload);
+  // Catat berat awal sebagai entri hari ini (ganti bila tanggal sama sudah ada).
+  const today = todayStr();
+  const ex = profile.weights.find((w) => w.date === today);
+  if (ex) ex.weight_kg = payload.weight_kg; else profile.weights.push({ id: uid(), date: today, weight_kg: payload.weight_kg });
+  saveStore();
   toast('Profil tersimpan.');
-  await enterApp();
+  enterApp();
 }
-
-async function enterApp() {
+function enterApp() {
   showView('appView');
-  $('helloName').textContent = profile.display_name || profile.username;
-  // Isi form edit profil dengan data saat ini.
+  $('helloName').textContent = profile.display_name || '—';
   $('displayName').value = profile.display_name || '';
   $('age').value = profile.age || '';
   $('gender').value = profile.gender || 'pria';
@@ -275,11 +200,11 @@ async function enterApp() {
   $('weightKg').value = profile.weight_kg || '';
   $('targetWeightKg').value = profile.target_weight_kg || '';
   $('activityLevel').value = profile.activity_level || 'sedang';
-  renderProfileSummary();
-  await refreshAll();
+  renderProfileSummary(); renderProfileSwitchList();
+  refreshAll();
 }
 
-// ---------- Tabs (bottom nav 4 item; tombol [data-tab] lain ikut jalan) ----------
+// ---------- Tabs ----------
 function switchTab(name) {
   document.querySelectorAll('.bottom-nav .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${name}`));
@@ -287,25 +212,15 @@ function switchTab(name) {
   if (name === 'food') refreshFood();
   if (name === 'weight') refreshWeight();
   if (name === 'workout') refreshWorkouts();
+  if (name === 'profile') { renderProfileSummary(); renderProfileSwitchList(); }
 }
 
-// ---------- Data ----------
-async function fetchFood(date) {
-  const { data } = await supabaseClient.from('food_logs').select('*').eq('user_id', user.id).eq('date', date).order('created_at');
-  return data || [];
-}
-async function fetchFoodRange(from, to) {
-  const { data } = await supabaseClient.from('food_logs').select('*').eq('user_id', user.id).gte('date', from).lte('date', to).order('date');
-  return data || [];
-}
-async function fetchWeights() {
-  const { data } = await supabaseClient.from('weight_logs').select('*').eq('user_id', user.id).order('date', { ascending: true });
-  return data || [];
-}
-async function latestWeight() {
-  const rows = await fetchWeights();
-  return rows.length ? rows[rows.length - 1] : null;
-}
+// ---------- Data (localStorage) ----------
+function fetchFood(date) { return profileFoods(profile).filter((r) => r.date === date); }
+function fetchFoodRange(from, to) { return profileFoods(profile).filter((r) => r.date >= from && r.date <= to); }
+function fetchWeights() { return [...profileWeights(profile)].sort((a, b) => String(a.date).localeCompare(String(b.date))); }
+function latestWeight() { const rows = fetchWeights(); return rows.length ? rows[rows.length - 1] : null; }
+function fetchWorkouts() { return [...profileWorkouts(profile)].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 60); }
 function sumMacros(rows) {
   return rows.reduce((a, r) => ({
     calories: a.calories + Number(r.calories || 0),
@@ -314,6 +229,208 @@ function sumMacros(rows) {
     fat: a.fat + Number(r.fat_g || 0),
   }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
 }
+
+// ---------- Dashboard ----------
+function macroBar(el, label, eaten, target, unit, kind) {
+  const pct = target > 0 ? Math.min(100, Math.round((eaten / target) * 100)) : 0;
+  el.innerHTML = `<div class="macro-head"><span>${label}</span><strong>${fmt(eaten, unit === 'g' ? 1 : 0)} / ${fmt(target, unit === 'g' ? 1 : 0)} ${unit} · ${pct}%</strong></div>
+    <div class="bar ${kind || ''}"><span style="width:${pct}%"></span></div>`;
+}
+function refreshDashboard() {
+  if (!profile) return;
+  const t = calcTargets(profile);
+  // Pill header: hanya "Target X kkal" (rincian makro ada di bar di bawah).
+  $('targetLine').textContent = `${fmt(t.targetCal)} kkal`;
+  const rows = fetchFood(todayStr());
+  const s = sumMacros(rows);
+  macroBar($('macroCalories'), 'Kalori', s.calories, t.targetCal, 'kkal', 'calories');
+  macroBar($('macroProtein'), 'Protein', s.protein, t.protein, 'g', 'protein');
+  macroBar($('macroCarbs'), 'Karbo', s.carbs, t.carbs, 'g', 'carbs');
+  macroBar($('macroFat'), 'Lemak', s.fat, t.fat, 'g', 'fat');
+  const remain = Math.round(t.targetCal - s.calories);
+  // Cincin progres kalori: 196x196, r=90 → keliling 2πr ≈ 565,48.
+  const pctCal = t.targetCal > 0 ? Math.min(1, Math.max(0, s.calories / t.targetCal)) : 0;
+  const ringC = 2 * Math.PI * 90;
+  const arc = $('calRingArc');
+  if (arc) { arc.style.strokeDasharray = String(ringC); arc.style.strokeDashoffset = String(ringC * (1 - pctCal)); }
+  const remainEl = $('calRingRemain');
+  if (remainEl) remainEl.textContent = fmt(Math.max(0, remain));
+  $('todaySummary').textContent = remain >= 0
+    ? `Sisa ${fmt(remain)} kkal hari ini. ${rows.length} makanan tercatat.`
+    : `Sudah lewat ${fmt(-remain)} kkal dari target hari ini. Bagus, surplus tercapai.`;
+  // BMI dari berat terakhir yang tercatat (fallback: berat profil).
+  const lw = latestWeight();
+  const w = lw ? Number(lw.weight_kg) : Number(profile.weight_kg);
+  const bmi = bmiOf(profile, w);
+  const cat = bmiCategory(bmi);
+  const range = idealWeightRange(profile);
+  // Posisi marker: skala 14–35 dipetakan ke 0–100%.
+  const pos = Math.max(2, Math.min(98, ((bmi - 14) / (35 - 14)) * 100));
+  $('bmiMarker').style.left = `${pos}%`;
+  $('bmiValue').textContent = `BMI ${fmt(bmi, 1)} (${fmt(w, 1)} kg)`;
+  const pill = $('bmiCategory');
+  pill.textContent = cat.label; pill.className = `pill ${cat.key}`;
+  // Segmen gauge yang aktif penuh, sisanya redup (opacity 35% via CSS).
+  document.querySelectorAll('#bmiGauge .bmi-seg').forEach((seg) => seg.classList.toggle('active', seg.dataset.cat === cat.key));
+  $('bmiIdealRange').textContent = `Rentang berat idealmu: ${fmt(range.min, 1)}–${fmt(range.max, 1)} kg (BMI 18,5–24,9). Targetmu: ${fmt(profile.target_weight_kg, 1)} kg.`;
+  $('bmiNote').textContent = cat.note;
+  // Progres 7 hari.
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
+  const all = fetchFoodRange(days[0], days[6]);
+  const byDay = {};
+  all.forEach((r) => { byDay[r.date] = (byDay[r.date] || 0) + Number(r.calories || 0); });
+  $('weekBars').innerHTML = days.map((d) => {
+    const v = byDay[d] || 0;
+    const h = Math.min(100, Math.round((v / t.targetCal) * 100));
+    const label = new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'short' });
+    return `<div class="week-bar"><div class="col${v < t.targetCal ? ' low' : ''}" style="height:${Math.max(4, h)}%"></div><span>${label}</span><span>${fmt(v)}</span></div>`;
+  }).join('');
+}
+
+
+// ---------- Makan ----------
+function renderPresets() {
+  $('presetList').innerHTML = PRESETS.map((p, i) =>
+    `<button class="chip" type="button" data-preset="${i}">${p.name} · ${p.calories} kkal</button>`).join('');
+  $('presetList').querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+    const p = PRESETS[Number(b.dataset.preset)];
+    addFood({ ...p, meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr() });
+  }));
+}
+function addFood(item) {
+  profile.foods.push({ id: uid(), date: item.date, meal_type: item.meal_type, food_name: item.name,
+    calories: Number(item.calories) || 0, protein_g: Number(item.protein) || 0, carbs_g: Number(item.carbs) || 0, fat_g: Number(item.fat) || 0 });
+  saveStore();
+  toast(`${item.name} ditambahkan.`);
+  refreshFood();
+}
+function refreshFood() {
+  const date = $('foodDate').value || todayStr();
+  $('foodDate').value = date;
+  $('foodDateLabel').textContent = fmtDate(date);
+  const rows = fetchFood(date);
+  const s = sumMacros(rows);
+  $('foodList').innerHTML = rows.length ? rows.map((r) => `
+    <div class="list-item"><div><strong>${escapeHtml(r.food_name)}</strong>
+      <small>${MEAL_LABEL[r.meal_type] || r.meal_type} · ${fmt(r.calories)} kkal · P ${fmt(r.protein_g, 1)} g · K ${fmt(r.carbs_g, 1)} g · L ${fmt(r.fat_g, 1)} g</small></div>
+      <button class="icon-btn" type="button" data-del-food="${r.id}" title="Hapus">🗑️</button></div>`).join('')
+    + `<div class="list-item"><strong>Total hari ini</strong><strong>${fmt(s.calories)} kkal · P ${fmt(s.protein, 1)} g</strong></div>`
+    : '<p class="muted">Belum ada makanan di tanggal ini.</p>';
+  $('foodList').querySelectorAll('[data-del-food]').forEach((b) => b.addEventListener('click', () => {
+    profile.foods = profile.foods.filter((r) => r.id !== b.dataset.delFood); saveStore(); refreshFood();
+  }));
+}
+
+// ---------- Berat ----------
+function drawWeightChart(rows) {
+  const c = $('weightChart'); const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  const cs = getComputedStyle(document.documentElement);
+  const dimColor = (cs.getPropertyValue('--dim') || '#888').trim();
+  const borderColor = (cs.getPropertyValue('--border') || '#e3e6ea').trim();
+  const accentBright = (cs.getPropertyValue('--accent-bright') || '#86c400').trim();
+  const accent = (cs.getPropertyValue('--accent') || '#5c8a00').trim();
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = dimColor;
+  ctx.font = '12px system-ui';
+  if (rows.length < 2) { ctx.fillText('Butuh minimal 2 catatan berat untuk menggambar grafik.', 16, H / 2); return; }
+  const vals = rows.map((r) => Number(r.weight_kg));
+  const min = Math.min(...vals) - 1, max = Math.max(...vals) + 1;
+  const px = (i) => 44 + (i * (W - 64)) / (rows.length - 1);
+  const py = (v) => H - 28 - ((v - min) / (max - min)) * (H - 56);
+  ctx.strokeStyle = borderColor; ctx.beginPath();
+  for (let g = 0; g <= 4; g++) { const y = 14 + g * ((H - 42) / 4); ctx.moveTo(44, y); ctx.lineTo(W - 20, y); }
+  ctx.stroke();
+  ctx.strokeStyle = accentBright; ctx.lineWidth = 2.5; ctx.beginPath();
+  rows.forEach((r, i) => { const x = px(i), y = py(Number(r.weight_kg)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  rows.forEach((r, i) => { ctx.beginPath(); ctx.arc(px(i), py(Number(r.weight_kg)), 4, 0, Math.PI * 2); ctx.fill(); });
+  ctx.fillStyle = dimColor;
+  ctx.fillText(fmt(max, 1) + ' kg', 4, 18);
+  ctx.fillText(fmt(min, 1) + ' kg', 4, H - 18);
+  const last = rows[rows.length - 1];
+  ctx.fillText(fmtDate(last.date), W - 110, H - 6);
+}
+function refreshWeight() {
+  $('weightDate').value = $('weightDate').value || todayStr();
+  const rows = fetchWeights();
+  drawWeightChart(rows);
+  const desc = [...rows].reverse();
+  $('weightList').innerHTML = desc.length ? desc.map((r, i) => {
+    const prev = desc[i + 1];
+    const diff = prev ? Number(r.weight_kg) - Number(prev.weight_kg) : null;
+    return `<div class="list-item"><div><strong>${fmt(r.weight_kg, 1)} kg</strong>
+      <small>${fmtDate(r.date)}${diff === null ? '' : ` · ${diff > 0 ? '+' : ''}${fmt(diff, 1)} kg dari catatan sebelumnya`}</small></div>
+      <button class="icon-btn" type="button" data-del-weight="${r.id}" title="Hapus">🗑️</button></div>`;
+  }).join('') : '<p class="muted">Belum ada catatan berat.</p>';
+  $('weightList').querySelectorAll('[data-del-weight]').forEach((b) => b.addEventListener('click', () => {
+    profile.weights = profile.weights.filter((r) => r.id !== b.dataset.delWeight); saveStore(); refreshWeight(); refreshDashboard();
+  }));
+}
+
+
+// ---------- Latihan ----------
+function refreshWorkouts() {
+  $('workoutDate').value = $('workoutDate').value || todayStr();
+  const rows = fetchWorkouts();
+  $('workoutList').innerHTML = rows.length ? rows.map((r) => `
+    <div class="list-item"><div><strong>${escapeHtml(r.exercise)}</strong>
+      <small>${fmtDate(r.date)} · ${r.sets} set × ${r.reps} repetisi · ${fmt(r.weight_kg, 1)} kg</small></div>
+      <button class="icon-btn" type="button" data-del-workout="${r.id}" title="Hapus">🗑️</button></div>`).join('')
+    : '<p class="muted">Belum ada latihan tercatat.</p>';
+  $('workoutList').querySelectorAll('[data-del-workout]').forEach((b) => b.addEventListener('click', () => {
+    profile.workouts = profile.workouts.filter((r) => r.id !== b.dataset.delWorkout); saveStore(); refreshWorkouts();
+  }));
+}
+
+// ---------- Profil ringkasan ----------
+function renderProfileSummary() {
+  if (!profile || !profile.height_cm) { $('profileSummary').innerHTML = '<p class="muted">Profil belum lengkap.</p>'; return; }
+  const t = calcTargets(profile);
+  const bmi = bmiOf(profile, profile.weight_kg);
+  const cat = bmiCategory(bmi);
+  const range = idealWeightRange(profile);
+  $('profileSummary').innerHTML = `<div class="mini-grid">
+    <div class="mini-box"><span>BMR</span><strong>${fmt(t.bmr)} kkal</strong></div>
+    <div class="mini-box"><span>TDEE</span><strong>${fmt(t.tdee)} kkal</strong></div>
+    <div class="mini-box"><span>Target bulking</span><strong>${fmt(t.targetCal)} kkal</strong></div>
+    <div class="mini-box mini-box--wide"><span>Makro harian</span><strong>P ${fmt(t.protein, 1)} · K ${fmt(t.carbs, 1)} · L ${fmt(t.fat, 1)} g</strong></div>
+  </div><dl class="kv">
+    <dt>Nama</dt><dd>${escapeHtml(profile.display_name || '—')}</dd>
+    <dt>Umur / Jenis kelamin</dt><dd>${profile.age || '—'} th · ${profile.gender === 'wanita' ? 'Wanita' : 'Pria'}</dd>
+    <dt>Tinggi / Berat</dt><dd>${fmt(profile.height_cm, 1)} cm · ${fmt(profile.weight_kg, 1)} kg</dd>
+    <dt>Berat target</dt><dd>${fmt(profile.target_weight_kg, 1)} kg</dd>
+    <dt>Aktivitas</dt><dd>${ACTIVITY_LABEL[profile.activity_level] || '—'}</dd>
+    <dt>BMI</dt><dd>${fmt(bmi, 1)} · ${cat.label}</dd>
+    <dt>Berat ideal</dt><dd>${fmt(range.min, 1)}–${fmt(range.max, 1)} kg</dd>
+  </dl>`;
+}
+
+
+function renderProfileSwitchList() {
+  const el = $('profileSwitchList');
+  if (!el) return;
+  el.innerHTML = store.profiles.map((p) => `
+    <div class="list-item profile-item"><div><strong>${escapeHtml(p.display_name)}</strong>
+      <small>${p.id === (profile && profile.id) ? 'Profil aktif' : 'Ketuk untuk beralih'}</small></div>
+      <div class="row" style="gap:6px">${p.id === (profile && profile.id) ? '' : `<button class="btn secondary btn-sm" type="button" data-switch-profile="${p.id}">Buka</button>`}
+      <button class="icon-btn" type="button" data-del-profile2="${p.id}" title="Hapus profil">🗑️</button></div></div>`).join('')
+    || '<p class="muted">Belum ada profil.</p>';
+  el.querySelectorAll('[data-switch-profile]').forEach((b) => b.addEventListener('click', () => openProfile(b.dataset.switchProfile)));
+  el.querySelectorAll('[data-del-profile2]').forEach((b) => b.addEventListener('click', () => {
+    const p = store.profiles.find((x) => x.id === b.dataset.delProfile2);
+    if (!p) return;
+    if (!window.confirm(`Hapus profil "${p.display_name}" beserta SEMUA datanya dari perangkat ini?`)) return;
+    const wasActive = profile && profile.id === p.id;
+    deleteProfile(p.id);
+    if (wasActive) { profile = null; renderProfileList(); showView('profileView'); }
+    else renderProfileSwitchList();
+  }));
+}
+
+function refreshAll() { refreshDashboard(); refreshFood(); refreshWeight(); refreshWorkouts(); }
 
 // ---------- Laporan bulanan (fungsi murni, bisa diuji tanpa Supabase) ----------
 // buildMonthlyReportData(profile, targets, foods, weights, year, month)
@@ -397,192 +514,6 @@ function buildMonthlyReportData(profile, targets, foods, weights, year, month) {
     daily, foodsInMonth, weightRows,
   };
 }
-
-// ---------- Dashboard ----------
-function macroBar(el, label, eaten, target, unit, kind) {
-  const pct = target > 0 ? Math.min(100, Math.round((eaten / target) * 100)) : 0;
-  el.innerHTML = `<div class="macro-head"><span>${label}</span><strong>${fmt(eaten, unit === 'g' ? 1 : 0)} / ${fmt(target, unit === 'g' ? 1 : 0)} ${unit} · ${pct}%</strong></div>
-    <div class="bar ${kind || ''}"><span style="width:${pct}%"></span></div>`;
-}
-async function refreshDashboard() {
-  if (!profile) return;
-  const t = calcTargets(profile);
-  // Pill header: hanya "Target X kkal" (rincian makro ada di bar di bawah).
-  $('targetLine').textContent = `${fmt(t.targetCal)} kkal`;
-  const rows = await fetchFood(todayStr());
-  const s = sumMacros(rows);
-  macroBar($('macroCalories'), 'Kalori', s.calories, t.targetCal, 'kkal', 'calories');
-  macroBar($('macroProtein'), 'Protein', s.protein, t.protein, 'g', 'protein');
-  macroBar($('macroCarbs'), 'Karbo', s.carbs, t.carbs, 'g', 'carbs');
-  macroBar($('macroFat'), 'Lemak', s.fat, t.fat, 'g', 'fat');
-  const remain = Math.round(t.targetCal - s.calories);
-  // Cincin progres kalori: 196x196, r=90 → keliling 2πr ≈ 565,48.
-  const pctCal = t.targetCal > 0 ? Math.min(1, Math.max(0, s.calories / t.targetCal)) : 0;
-  const ringC = 2 * Math.PI * 90;
-  const arc = $('calRingArc');
-  if (arc) { arc.style.strokeDasharray = String(ringC); arc.style.strokeDashoffset = String(ringC * (1 - pctCal)); }
-  const remainEl = $('calRingRemain');
-  if (remainEl) remainEl.textContent = fmt(Math.max(0, remain));
-  $('todaySummary').textContent = remain >= 0
-    ? `Sisa ${fmt(remain)} kkal hari ini. ${rows.length} makanan tercatat.`
-    : `Sudah lewat ${fmt(-remain)} kkal dari target hari ini. Bagus, surplus tercapai.`;
-  // BMI dari berat terakhir yang tercatat (fallback: berat profil).
-  const lw = await latestWeight();
-  const w = lw ? Number(lw.weight_kg) : Number(profile.weight_kg);
-  const bmi = bmiOf(profile, w);
-  const cat = bmiCategory(bmi);
-  const range = idealWeightRange(profile);
-  // Posisi marker: skala 14–35 dipetakan ke 0–100%.
-  const pos = Math.max(2, Math.min(98, ((bmi - 14) / (35 - 14)) * 100));
-  $('bmiMarker').style.left = `${pos}%`;
-  $('bmiValue').textContent = `BMI ${fmt(bmi, 1)} (${fmt(w, 1)} kg)`;
-  const pill = $('bmiCategory');
-  pill.textContent = cat.label; pill.className = `pill ${cat.key}`;
-  // Segmen gauge yang aktif penuh, sisanya redup (opacity 35% via CSS).
-  document.querySelectorAll('#bmiGauge .bmi-seg').forEach((seg) => seg.classList.toggle('active', seg.dataset.cat === cat.key));
-  $('bmiIdealRange').textContent = `Rentang berat idealmu: ${fmt(range.min, 1)}–${fmt(range.max, 1)} kg (BMI 18,5–24,9). Targetmu: ${fmt(profile.target_weight_kg, 1)} kg.`;
-  $('bmiNote').textContent = cat.note;
-  // Progres 7 hari.
-  const days = [];
-  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
-  const all = await fetchFoodRange(days[0], days[6]);
-  const byDay = {};
-  all.forEach((r) => { byDay[r.date] = (byDay[r.date] || 0) + Number(r.calories || 0); });
-  $('weekBars').innerHTML = days.map((d) => {
-    const v = byDay[d] || 0;
-    const h = Math.min(100, Math.round((v / t.targetCal) * 100));
-    const label = new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'short' });
-    return `<div class="week-bar"><div class="col${v < t.targetCal ? ' low' : ''}" style="height:${Math.max(4, h)}%"></div><span>${label}</span><span>${fmt(v)}</span></div>`;
-  }).join('');
-}
-
-// ---------- Makan ----------
-function renderPresets() {
-  $('presetList').innerHTML = PRESETS.map((p, i) =>
-    `<button class="chip" type="button" data-preset="${i}">${p.name} · ${p.calories} kkal</button>`).join('');
-  $('presetList').querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', async () => {
-    const p = PRESETS[Number(b.dataset.preset)];
-    await addFood({ ...p, meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr() });
-  }));
-}
-async function addFood(item) {
-  if (needSupabase()) return;
-  const { error } = await supabaseClient.from('food_logs').insert({
-    user_id: user.id, date: item.date, meal_type: item.meal_type, food_name: item.name,
-    calories: item.calories, protein_g: item.protein, carbs_g: item.carbs, fat_g: item.fat,
-  });
-  if (error) return toast('Gagal menambah makanan.');
-  toast(`${item.name} ditambahkan.`);
-  await refreshFood();
-}
-async function refreshFood() {
-  const date = $('foodDate').value || todayStr();
-  $('foodDate').value = date;
-  $('foodDateLabel').textContent = fmtDate(date);
-  const rows = await fetchFood(date);
-  const s = sumMacros(rows);
-  $('foodList').innerHTML = rows.length ? rows.map((r) => `
-    <div class="list-item"><div><strong>${r.food_name}</strong>
-      <small>${MEAL_LABEL[r.meal_type] || r.meal_type} · ${fmt(r.calories)} kkal · P ${fmt(r.protein_g, 1)} g · K ${fmt(r.carbs_g, 1)} g · L ${fmt(r.fat_g, 1)} g</small></div>
-      <button class="icon-btn" type="button" data-del-food="${r.id}" title="Hapus">🗑️</button></div>`).join('')
-    + `<div class="list-item"><strong>Total hari ini</strong><strong>${fmt(s.calories)} kkal · P ${fmt(s.protein, 1)} g</strong></div>`
-    : '<p class="muted">Belum ada makanan di tanggal ini.</p>';
-  $('foodList').querySelectorAll('[data-del-food]').forEach((b) => b.addEventListener('click', async () => {
-    await supabaseClient.from('food_logs').delete().eq('id', b.dataset.delFood).eq('user_id', user.id);
-    await refreshFood();
-  }));
-}
-
-// ---------- Berat ----------
-function drawWeightChart(rows) {
-  const c = $('weightChart'); const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  const cs = getComputedStyle(document.documentElement);
-  const dimColor = (cs.getPropertyValue('--dim') || '#888').trim();
-  const borderColor = (cs.getPropertyValue('--border') || '#e3e6ea').trim();
-  const accentBright = (cs.getPropertyValue('--accent-bright') || '#86c400').trim();
-  const accent = (cs.getPropertyValue('--accent') || '#5c8a00').trim();
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = dimColor;
-  ctx.font = '12px system-ui';
-  if (rows.length < 2) { ctx.fillText('Butuh minimal 2 catatan berat untuk menggambar grafik.', 16, H / 2); return; }
-  const vals = rows.map((r) => Number(r.weight_kg));
-  const min = Math.min(...vals) - 1, max = Math.max(...vals) + 1;
-  const px = (i) => 44 + (i * (W - 64)) / (rows.length - 1);
-  const py = (v) => H - 28 - ((v - min) / (max - min)) * (H - 56);
-  ctx.strokeStyle = borderColor; ctx.beginPath();
-  for (let g = 0; g <= 4; g++) { const y = 14 + g * ((H - 42) / 4); ctx.moveTo(44, y); ctx.lineTo(W - 20, y); }
-  ctx.stroke();
-  ctx.strokeStyle = accentBright; ctx.lineWidth = 2.5; ctx.beginPath();
-  rows.forEach((r, i) => { const x = px(i), y = py(Number(r.weight_kg)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-  ctx.stroke();
-  ctx.fillStyle = accent;
-  rows.forEach((r, i) => { ctx.beginPath(); ctx.arc(px(i), py(Number(r.weight_kg)), 4, 0, Math.PI * 2); ctx.fill(); });
-  ctx.fillStyle = dimColor;
-  ctx.fillText(fmt(max, 1) + ' kg', 4, 18);
-  ctx.fillText(fmt(min, 1) + ' kg', 4, H - 18);
-  const last = rows[rows.length - 1];
-  ctx.fillText(fmtDate(last.date), W - 110, H - 6);
-}
-async function refreshWeight() {
-  $('weightDate').value = $('weightDate').value || todayStr();
-  const rows = await fetchWeights();
-  drawWeightChart(rows);
-  const desc = [...rows].reverse();
-  $('weightList').innerHTML = desc.length ? desc.map((r, i) => {
-    const prev = desc[i + 1];
-    const diff = prev ? Number(r.weight_kg) - Number(prev.weight_kg) : null;
-    return `<div class="list-item"><div><strong>${fmt(r.weight_kg, 1)} kg</strong>
-      <small>${fmtDate(r.date)}${diff === null ? '' : ` · ${diff > 0 ? '+' : ''}${fmt(diff, 1)} kg dari catatan sebelumnya`}</small></div>
-      <button class="icon-btn" type="button" data-del-weight="${r.id}" title="Hapus">🗑️</button></div>`;
-  }).join('') : '<p class="muted">Belum ada catatan berat.</p>';
-  $('weightList').querySelectorAll('[data-del-weight]').forEach((b) => b.addEventListener('click', async () => {
-    await supabaseClient.from('weight_logs').delete().eq('id', b.dataset.delWeight).eq('user_id', user.id);
-    await refreshWeight(); await refreshDashboard();
-  }));
-}
-
-// ---------- Latihan ----------
-async function refreshWorkouts() {
-  $('workoutDate').value = $('workoutDate').value || todayStr();
-  const { data } = await supabaseClient.from('workouts').select('*').eq('user_id', user.id).order('date', { ascending: false }).limit(60);
-  const rows = data || [];
-  $('workoutList').innerHTML = rows.length ? rows.map((r) => `
-    <div class="list-item"><div><strong>${r.exercise}</strong>
-      <small>${fmtDate(r.date)} · ${r.sets} set × ${r.reps} repetisi · ${fmt(r.weight_kg, 1)} kg</small></div>
-      <button class="icon-btn" type="button" data-del-workout="${r.id}" title="Hapus">🗑️</button></div>`).join('')
-    : '<p class="muted">Belum ada latihan tercatat.</p>';
-  $('workoutList').querySelectorAll('[data-del-workout]').forEach((b) => b.addEventListener('click', async () => {
-    await supabaseClient.from('workouts').delete().eq('id', b.dataset.delWorkout).eq('user_id', user.id);
-    await refreshWorkouts();
-  }));
-}
-
-// ---------- Profil ringkasan ----------
-function renderProfileSummary() {
-  if (!profile || !profile.height_cm) { $('profileSummary').innerHTML = '<p class="muted">Profil belum lengkap.</p>'; return; }
-  const t = calcTargets(profile);
-  const bmi = bmiOf(profile, profile.weight_kg);
-  const cat = bmiCategory(bmi);
-  const range = idealWeightRange(profile);
-  $('profileSummary').innerHTML = `<div class="mini-grid">
-    <div class="mini-box"><span>BMR</span><strong>${fmt(t.bmr)} kkal</strong></div>
-    <div class="mini-box"><span>TDEE</span><strong>${fmt(t.tdee)} kkal</strong></div>
-    <div class="mini-box"><span>Target bulking</span><strong>${fmt(t.targetCal)} kkal</strong></div>
-    <div class="mini-box mini-box--wide"><span>Makro harian</span><strong>P ${fmt(t.protein, 1)} · K ${fmt(t.carbs, 1)} · L ${fmt(t.fat, 1)} g</strong></div>
-  </div><dl class="kv">
-    <dt>Username</dt><dd>@${profile.username}</dd>
-    <dt>Nama</dt><dd>${profile.display_name || '—'}</dd>
-    <dt>Umur / Jenis kelamin</dt><dd>${profile.age || '—'} th · ${profile.gender === 'wanita' ? 'Wanita' : 'Pria'}</dd>
-    <dt>Tinggi / Berat</dt><dd>${fmt(profile.height_cm, 1)} cm · ${fmt(profile.weight_kg, 1)} kg</dd>
-    <dt>Berat target</dt><dd>${fmt(profile.target_weight_kg, 1)} kg</dd>
-    <dt>Aktivitas</dt><dd>${ACTIVITY_LABEL[profile.activity_level] || '—'}</dd>
-    <dt>BMI</dt><dd>${fmt(bmi, 1)} · ${cat.label}</dd>
-    <dt>Berat ideal</dt><dd>${fmt(range.min, 1)}–${fmt(range.max, 1)} kg</dd>
-  </dl>`;
-}
-
-async function refreshAll() { await refreshDashboard(); await refreshFood(); await refreshWeight(); await refreshWorkouts(); }
 
 // ---------- Download Excel (ExcelJS — ber-styling penuh) ----------
 // SheetJS versi gratis TIDAK menyimpan warna/border sel, jadi export ini
@@ -672,22 +603,19 @@ function xlExportDateStr() {
 }
 
 async function exportExcel() {
-  if (!window.ExcelJS) { $('excelStatus').textContent = 'Library Excel belum termuat — periksa koneksi lalu coba lagi.'; return; }
-  if (needSupabase()) { $('excelStatus').textContent = 'Supabase belum bisa dimuat, periksa koneksi lalu muat ulang halaman.'; return; }
+  if (!window.ExcelJS) { const s = $('excelStatus'); s.textContent = 'Library Excel gagal dimuat — periksa koneksi internet lalu muat ulang halaman dan coba lagi.'; s.classList.add('error'); return; }
+  $('excelStatus').classList.remove('error');
   $('excelBtn').disabled = true;
   $('excelStatus').textContent = 'Menyiapkan file Excel…';
   try {
     const t = calcTargets(profile);
-    const lw = await latestWeight();
+    const lw = latestWeight();
     const wNow = lw ? Number(lw.weight_kg) : Number(profile.weight_kg);
     const bmi = bmiOf(profile, wNow);
     const cat = bmiCategory(bmi);
     const range = idealWeightRange(profile);
-    const [allFood, weights] = await Promise.all([
-      supabaseClient.from('food_logs').select('*').eq('user_id', user.id).order('date').order('created_at'),
-      fetchWeights(),
-    ]);
-    const foods = allFood.data || [];
+    const foods = [...profileFoods(profile)].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const weights = fetchWeights();
     const exportDate = xlExportDateStr();
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Bulking Tracker';
@@ -695,14 +623,13 @@ async function exportExcel() {
 
     // --- Sheet 1: Ringkasan (2 kolom, kategori BMI berwarna) ---
     const ws1 = wb.addWorksheet('Ringkasan');
-    xlAddTitle(ws1, 'Bulking Tracker — Ringkasan', `Akun: @${profile.username} · Diekspor: ${exportDate}`, 2);
+    xlAddTitle(ws1, 'Bulking Tracker — Ringkasan', `Profil: ${profile.display_name} · Diekspor: ${exportDate}`, 2);
     const h1 = 4;
     ws1.getRow(h1).values = ['Item', 'Nilai'];
     xlStyleHeader(ws1, h1, 2);
     const summaryRows = [
       ['Nama tampilan', profile.display_name || '—'],
-      ['Username', `@${profile.username}`],
-      ['Umur', `${profile.age || '—'} tahun`],
+            ['Umur', `${profile.age || '—'} tahun`],
       ['Jenis kelamin', profile.gender === 'wanita' ? 'Wanita' : 'Pria'],
       ['Tinggi', `${fmt(profile.height_cm, 1)} cm`],
       ['Berat saat ini', wNow],
@@ -738,7 +665,7 @@ async function exportExcel() {
 
     // --- Sheet 2: Log Makanan ---
     const ws2 = wb.addWorksheet('Log Makanan');
-    xlAddTitle(ws2, 'Bulking Tracker — Log Makanan', `Akun: @${profile.username} · Diekspor: ${exportDate}`, 7);
+    xlAddTitle(ws2, 'Bulking Tracker — Log Makanan', `Profil: ${profile.display_name} · Diekspor: ${exportDate}`, 7);
     const h2 = 4;
     ws2.getRow(h2).values = ['Tanggal', 'Jenis Makan', 'Makanan', 'Kalori (kkal)', 'Protein (g)', 'Karbo (g)', 'Lemak (g)'];
     xlStyleHeader(ws2, h2, 7);
@@ -765,7 +692,7 @@ async function exportExcel() {
       byDay[f.date].fat += Number(f.fat_g || 0);
     });
     const ws3 = wb.addWorksheet('Ringkasan Harian');
-    xlAddTitle(ws3, 'Bulking Tracker — Ringkasan Harian', `Akun: @${profile.username} · Diekspor: ${exportDate} · Target: ${fmt(t.targetCal)} kkal/hari`, 7);
+    xlAddTitle(ws3, 'Bulking Tracker — Ringkasan Harian', `Profil: ${profile.display_name} · Diekspor: ${exportDate} · Target: ${fmt(t.targetCal)} kkal/hari`, 7);
     const h3 = 4;
     ws3.getRow(h3).values = ['Tanggal', 'Kalori (kkal)', 'Protein (g)', 'Karbo (g)', 'Lemak (g)', 'Target Kalori (kkal)', 'Selisih (kkal)'];
     xlStyleHeader(ws3, h3, 7);
@@ -785,7 +712,7 @@ async function exportExcel() {
 
     // --- Sheet 4: Berat Badan ---
     const ws4 = wb.addWorksheet('Berat Badan');
-    xlAddTitle(ws4, 'Bulking Tracker — Berat Badan', `Akun: @${profile.username} · Diekspor: ${exportDate} · Target: ${fmt(profile.target_weight_kg, 1)} kg`, 3);
+    xlAddTitle(ws4, 'Bulking Tracker — Berat Badan', `Profil: ${profile.display_name} · Diekspor: ${exportDate} · Target: ${fmt(profile.target_weight_kg, 1)} kg`, 3);
     const h4 = 4;
     ws4.getRow(h4).values = ['Tanggal', 'Berat (kg)', 'Perubahan (kg)'];
     xlStyleHeader(ws4, h4, 3);
@@ -806,14 +733,15 @@ async function exportExcel() {
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `bulking-tracker-${profile.username}-${todayStr()}.xlsx`;
+    a.download = `bulking-tracker-${slug(profile.display_name)}-${todayStr()}.xlsx`;
     a.click();
     URL.revokeObjectURL(a.href);
+    $('excelStatus').classList.remove('error');
     $('excelStatus').textContent = `File Excel berhasil diunduh (${foods.length} makanan, ${weights.length} catatan berat, ${days.length} hari).`;
     toast('File Excel berhasil diunduh.');
   } catch (e) {
     console.error(e);
-    $('excelStatus').textContent = 'Gagal membuat Excel: ' + (e.message || 'coba lagi.');
+    const s = $('excelStatus'); s.textContent = 'Gagal membuat Excel: ' + (e.message || 'coba lagi.'); s.classList.add('error');
   } finally { $('excelBtn').disabled = false; }
 }
 
@@ -824,19 +752,16 @@ async function exportExcel() {
 // rata-rata tebal, freeze pane, autofilter, format angka, warna kategori
 // BMI dan warna % target (hijau >=100%, kuning 80–99%, merah <80%).
 async function exportMonthlyExcel() {
-  if (!window.ExcelJS) { $('monthlyStatus').textContent = 'Library Excel belum termuat — periksa koneksi lalu coba lagi.'; return; }
-  if (needSupabase()) { $('monthlyStatus').textContent = 'Supabase belum bisa dimuat, periksa koneksi lalu muat ulang halaman.'; return; }
+  if (!window.ExcelJS) { const s = $('monthlyStatus'); s.textContent = 'Library Excel gagal dimuat — periksa koneksi internet lalu muat ulang halaman dan coba lagi.'; s.classList.add('error'); return; }
+  $('monthlyStatus').classList.remove('error');
   const monthStr = $('monthPicker').value || todayStr().slice(0, 7);
   const [year, month] = monthStr.split('-').map(Number);
   $('monthlyBtn').disabled = true;
   $('monthlyStatus').textContent = `Menyiapkan laporan ${MONTHS_ID[month - 1]} ${year}…`;
   try {
     const t = calcTargets(profile);
-    const [allFood, weights] = await Promise.all([
-      supabaseClient.from('food_logs').select('*').eq('user_id', user.id).order('date').order('created_at'),
-      fetchWeights(),
-    ]);
-    const foods = allFood.data || [];
+    const foods = [...profileFoods(profile)].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const weights = fetchWeights();
     const rep = buildMonthlyReportData(profile, t, foods, weights, year, month);
     const exportDate = xlExportDateStr();
     const wb = new ExcelJS.Workbook();
@@ -847,13 +772,12 @@ async function exportMonthlyExcel() {
 
     // --- Sheet 1: Ringkasan Bulan ---
     const ws1 = wb.addWorksheet('Ringkasan Bulan');
-    xlAddTitle(ws1, 'Bulking Tracker — Laporan Bulanan', `Akun: @${profile.username} · Bulan: ${rep.monthLabel} · Diekspor: ${exportDate}`, 2);
+    xlAddTitle(ws1, 'Bulking Tracker — Laporan Bulanan', `Profil: ${profile.display_name} · Bulan: ${rep.monthLabel} · Diekspor: ${exportDate}`, 2);
     const h1 = 4;
     ws1.getRow(h1).values = ['Item', 'Nilai'];
     xlStyleHeader(ws1, h1, 2);
     const coverRows = [
       ['Nama tampilan', profile.display_name || '—'],
-      ['Username', `@${profile.username}`],
       ['Bulan', rep.monthLabel],
       ['Berat awal bulan', rep.startWeight],
       ['Berat akhir bulan', rep.endWeight],
@@ -897,7 +821,7 @@ async function exportMonthlyExcel() {
 
     // --- Sheet 2: Ringkasan Harian (semua tanggal 1..N) ---
     const ws2 = wb.addWorksheet('Ringkasan Harian');
-    xlAddTitle(ws2, `Bulking Tracker — Ringkasan Harian ${rep.monthLabel}`, `Akun: @${profile.username} · Diekspor: ${exportDate} · Target: ${fmt(t.targetCal)} kkal/hari`, 8);
+    xlAddTitle(ws2, `Bulking Tracker — Ringkasan Harian ${rep.monthLabel}`, `Profil: ${profile.display_name} · Diekspor: ${exportDate} · Target: ${fmt(t.targetCal)} kkal/hari`, 8);
     const h2 = 4;
     ws2.getRow(h2).values = ['Tanggal', 'Kalori (kkal)', 'Protein (g)', 'Karbo (g)', 'Lemak (g)', '% Target', 'Berat (kg)', 'Status'];
     xlStyleHeader(ws2, h2, 8);
@@ -928,7 +852,7 @@ async function exportMonthlyExcel() {
 
     // --- Sheet 3: Log Makanan bulan itu ---
     const ws3 = wb.addWorksheet('Log Makanan');
-    xlAddTitle(ws3, `Bulking Tracker — Log Makanan ${rep.monthLabel}`, `Akun: @${profile.username} · Diekspor: ${exportDate}`, 7);
+    xlAddTitle(ws3, `Bulking Tracker — Log Makanan ${rep.monthLabel}`, `Profil: ${profile.display_name} · Diekspor: ${exportDate}`, 7);
     const h3 = 4;
     ws3.getRow(h3).values = ['Tanggal', 'Jenis Makan', 'Makanan', 'Kalori (kkal)', 'Protein (g)', 'Karbo (g)', 'Lemak (g)'];
     xlStyleHeader(ws3, h3, 7);
@@ -946,7 +870,7 @@ async function exportMonthlyExcel() {
 
     // --- Sheet 4: Berat Badan bulan itu ---
     const ws4 = wb.addWorksheet('Berat Badan');
-    xlAddTitle(ws4, `Bulking Tracker — Berat Badan ${rep.monthLabel}`, `Akun: @${profile.username} · Diekspor: ${exportDate} · Target: ${fmt(profile.target_weight_kg, 1)} kg`, 5);
+    xlAddTitle(ws4, `Bulking Tracker — Berat Badan ${rep.monthLabel}`, `Profil: ${profile.display_name} · Diekspor: ${exportDate} · Target: ${fmt(profile.target_weight_kg, 1)} kg`, 5);
     const h4 = 4;
     ws4.getRow(h4).values = ['Tanggal', 'Berat (kg)', 'BMI', 'Kategori', 'Perubahan (kg)'];
     xlStyleHeader(ws4, h4, 5);
@@ -974,12 +898,58 @@ async function exportMonthlyExcel() {
     a.download = `bulking-laporan-bulanan-${rep.monthStr}.xlsx`;
     a.click();
     URL.revokeObjectURL(a.href);
+    $('monthlyStatus').classList.remove('error');
     $('monthlyStatus').textContent = `Laporan ${rep.monthLabel} berhasil diunduh (${rep.totalDaysRecorded} hari tercatat, ${rep.daysTargetHit} hari mencapai target, perubahan berat ${rep.weightChange > 0 ? '+' : ''}${fmt(rep.weightChange, 1)} kg).`;
     toast('Laporan bulanan berhasil diunduh.');
   } catch (e) {
     console.error(e);
-    $('monthlyStatus').textContent = 'Gagal membuat laporan bulanan: ' + (e.message || 'coba lagi.');
+    const s = $('monthlyStatus'); s.textContent = 'Gagal membuat laporan bulanan: ' + (e.message || 'coba lagi.'); s.classList.add('error');
   } finally { $('monthlyBtn').disabled = false; }
+}
+
+
+// ---------- Cadangan JSON (pindah HP) ----------
+function exportBackup() {
+  try {
+    const blob = new Blob([JSON.stringify({ app: 'bulking-tracker', version: 1, exportedAt: new Date().toISOString(), store }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `bulking-tracker-cadangan-${todayStr()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    const s = $('backupStatus'); s.classList.remove('error'); s.textContent = `Cadangan berhasil diunduh (${store.profiles.length} profil). Simpan file ini baik-baik.`;
+    toast('Cadangan berhasil diunduh.');
+  } catch (e) { const s = $('backupStatus'); s.textContent = 'Gagal membuat cadangan: ' + (e.message || 'coba lagi.'); s.classList.add('error'); }
+}
+function importBackup(file) {
+  const s = $('backupStatus');
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result));
+      const incoming = data && data.store ? data.store : data;
+      if (!incoming || !Array.isArray(incoming.profiles)) throw new Error('File bukan cadangan Bulking Tracker yang valid.');
+      let added = 0, replaced = 0;
+      incoming.profiles.forEach((p) => {
+        if (!p || !p.id || !p.display_name) return;
+        p.foods = Array.isArray(p.foods) ? p.foods : [];
+        p.weights = Array.isArray(p.weights) ? p.weights : [];
+        p.workouts = Array.isArray(p.workouts) ? p.workouts : [];
+        const i = store.profiles.findIndex((x) => x.id === p.id);
+        if (i >= 0) { store.profiles[i] = p; replaced++; } else { store.profiles.push(p); added++; }
+      });
+      if (incoming.activeProfileId && store.profiles.some((p) => p.id === incoming.activeProfileId)) store.activeProfileId = incoming.activeProfileId;
+      if (!store.activeProfileId && store.profiles.length) store.activeProfileId = store.profiles[0].id;
+      saveStore();
+      profile = activeProfile();
+      s.classList.remove('error'); s.textContent = `Cadangan dipulihkan: ${added} profil baru, ${replaced} profil diperbarui.`;
+      toast('Cadangan berhasil dipulihkan.');
+      renderProfileSwitchList();
+      if (profile) enterApp(); else { renderProfileList(); showView('profileView'); }
+    } catch (e) { s.textContent = 'Gagal memulihkan cadangan: ' + (e.message || 'file tidak valid.'); s.classList.add('error'); }
+  };
+  reader.onerror = () => { s.textContent = 'Gagal membaca file cadangan.'; s.classList.add('error'); };
+  reader.readAsText(file);
 }
 
 // ---------- Tema ----------
@@ -1008,12 +978,8 @@ function initTheme() {
   } catch (e) { console.error('initTheme gagal:', e); }
 }
 
+
 // ---------- Init ----------
-// Urutan init sengaja dibuat tahan-gagal: listener UI (tema, tab
-// Masuk/Daftar, submit auth) dipasang PALING AWAL, sebelum pekerjaan
-// lain, dan tiap tahap dibungkus try/catch sendiri — satu tahap yang
-// gagal tidak boleh mematikan listener yang sudah terpasang. Supabase
-// dimuat terakhir secara async dan tidak pernah memblokir UI.
 function on(id, evt, fn) {
   try { const el = $(id); if (el) el.addEventListener(evt, fn); }
   catch (e) { console.error(`Listener ${id} gagal:`, e); }
@@ -1023,87 +989,62 @@ function attachCoreListeners() {
     try { b.addEventListener('click', () => switchTab(b.dataset.tab)); }
     catch (e) { console.error('Listener data-tab gagal:', e); }
   });
-  on('modeLoginBtn', 'click', () => setAuthMode('login'));
-  on('modeRegisterBtn', 'click', () => setAuthMode('register'));
-  on('authForm', 'submit', (e) => {
-    e.preventDefault();
-    if (authMode === 'login') doLogin(e);
-    else doRegister();
-  });
-  on('logoutBtn', 'click', doLogout);
+  on('createProfileForm', 'submit', createProfile);
+  on('switchProfileBtn', 'click', switchProfile);
   on('profileForm', 'submit', saveProfile);
-  on('editProfileBtn', 'click', () => showView('onboardingView'));
+  on('editProfileBtn', 'click', () => { $('displayName').value = profile.display_name || ''; showView('onboardingView'); });
+  on('newProfileBtn', 'click', switchProfile);
   on('excelBtn', 'click', exportExcel);
   on('monthlyBtn', 'click', exportMonthlyExcel);
+  on('backupBtn', 'click', exportBackup);
+  on('restoreBtn', 'click', () => $('restoreFile').click());
+  on('restoreFile', 'change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importBackup(f); e.target.value = ''; });
   on('foodDate', 'change', refreshFood);
-  on('foodForm', 'submit', async (e) => {
+  on('foodForm', 'submit', (e) => {
     e.preventDefault();
-    await addFood({
+    addFood({
       name: $('foodName').value.trim(), meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr(),
       calories: Number($('foodCalories').value), protein: Number($('foodProtein').value),
       carbs: Number($('foodCarbs').value), fat: Number($('foodFat').value),
     });
     e.target.reset(); $('foodDate').value = $('foodDate').value || todayStr();
   });
-  on('weightForm', 'submit', async (e) => {
+  on('weightForm', 'submit', (e) => {
     e.preventDefault();
-    if (needSupabase()) return;
-    const { error } = await supabaseClient.from('weight_logs').upsert(
-      { user_id: user.id, date: $('weightDate').value, weight_kg: Number($('weightInput').value) },
-      { onConflict: 'user_id,date' },
-    );
-    if (error) return toast('Gagal menyimpan berat.');
+    const d = $('weightDate').value, w = Number($('weightInput').value);
+    if (!d || !w) { toast('Isi tanggal dan berat dulu.'); return; }
+    const ex = profile.weights.find((r) => r.date === d);
+    if (ex) ex.weight_kg = w; else profile.weights.push({ id: uid(), date: d, weight_kg: w });
+    saveStore();
     toast('Berat tersimpan.');
-    await refreshWeight(); await refreshDashboard();
+    refreshWeight(); refreshDashboard();
   });
-  on('workoutForm', 'submit', async (e) => {
+  on('workoutForm', 'submit', (e) => {
     e.preventDefault();
-    if (needSupabase()) return;
-    const { error } = await supabaseClient.from('workouts').insert({
-      user_id: user.id, date: $('workoutDate').value, exercise: $('workoutExercise').value.trim(),
-      sets: Number($('workoutSets').value), reps: Number($('workoutReps').value), weight_kg: Number($('workoutWeight').value),
-    });
-    if (error) return toast('Gagal menyimpan latihan.');
+    profile.workouts.push({ id: uid(), date: $('workoutDate').value, exercise: $('workoutExercise').value.trim(),
+      sets: Number($('workoutSets').value), reps: Number($('workoutReps').value), weight_kg: Number($('workoutWeight').value) });
+    saveStore();
     toast('Latihan ditambahkan.');
     e.target.reset(); $('workoutDate').value = todayStr();
-    await refreshWorkouts();
+    refreshWorkouts();
   });
 }
 function init() {
-  // Tahap 1 — listener UI PALING AWAL (tema + tab + auth).
   try { initTheme(); } catch (e) { console.error('initTheme gagal:', e); }
   try { attachCoreListeners(); } catch (e) { console.error('attachCoreListeners gagal:', e); }
-  // Tahap 2 — banner + preset + tanggal default (tahan-gagal).
-  try {
-    if (!CONFIGURED) {
-      const b = $('setupBanner');
-      b.innerHTML = '<strong>Supabase belum diatur.</strong> Salin <code>config.js.example</code> menjadi <code>config.js</code>, isi Project URL dan anon key dari Supabase, lalu muat ulang halaman. Panduan lengkap ada di README.';
-      b.classList.remove('hidden');
-      // Pesan merah yang sama di bawah form login (menetap, bukan toast).
-      showError($('authError'), 'Supabase belum diatur — isi config.js dulu (lihat README).');
-    }
-  } catch (e) { console.error('Banner setup gagal:', e); }
   try {
     renderPresets();
     $('foodDate').value = todayStr();
     $('weightDate').value = todayStr();
     $('workoutDate').value = todayStr();
-    $('monthPicker').value = todayStr().slice(0, 7); // bulan berjalan, YYYY-MM
+    $('monthPicker').value = todayStr().slice(0, 7);
   } catch (e) { console.error('Preset/tanggal gagal:', e); }
-  // Tampilkan halaman login segera — jangan tunggu Supabase.
-  try { showView('authView'); } catch (e) { console.error('showView gagal:', e); }
-  // Tahap 3 — Supabase async, tidak memblokir UI. Kalau gagal, banner
-  // memberi tahu user; listener di atas tetap berfungsi.
-  loadSupabase().then(async (client) => {
-    try {
-      if (!client) { if (CONFIGURED) showSupabaseLoadError(); return; }
-      // Sesi yang masih aktif: langsung masuk.
-      const { data } = await client.auth.getSession();
-      if (data.session) { user = data.session.user; await loadProfile(false); }
-      client.auth.onAuthStateChange((_event, session) => {
-        if (!session && user) { user = null; profile = null; showView('authView'); }
-      });
-    } catch (e) { console.error('Sesi Supabase gagal:', e); }
-  });
+  // Tanpa login: langsung ke pemilih profil, atau ke profil aktif bila sudah ada.
+  try {
+    profile = activeProfile();
+    if (profile && profile.height_cm && profile.weight_kg) enterApp();
+    else if (profile) { $('displayName').value = profile.display_name || ''; showView('onboardingView'); }
+    else { renderProfileList(); showView('profileView'); }
+  } catch (e) { console.error('init gagal:', e); renderProfileList(); showView('profileView'); }
 }
 init();
