@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bulking Tracker</title>
+<meta name="description" content="Naikin berat badan dengan terukur — hitung kalori, atur protein, dan pantau progresmu tiap hari.">
+<link rel="stylesheet" href="./styles.css">
+<!-- ExcelJS (untuk download Excel ber-styling). SheetJS versi gratis tidak
+     mendukung warna/border sel, jadi paket ini memakai ExcelJS. -->
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<!-- config.js bersifat opsional saat pengembangan lokal. Di GitHub Pages,
+     buat file ini dari config.js.example dan isi URL + anon key Supabase.
+     Kalau file tidak ada, aplikasi tetap menampilkan panduan pengaturan. -->
+<script src="./config.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">💪</span>
+    <div>
+      <strong>Bulking Tracker</strong>
+      <small>Naikin berat badan dengan terukur — hitung kalori, atur protein, dan pantau progresmu tiap hari.</small>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="themeBtn" class="btn ghost" type="button" title="Ganti tema">🌙</button>
+    <button id="logoutBtn" class="btn ghost hidden" type="button">Keluar</button>
+  </div>
+</header>
+
+<main class="container">
+  <div id="setupBanner" class="banner warn hidden" role="alert"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <!-- ============ AUTH ============ -->
+  <section id="authView" class="card auth-card">
+    <h1>Masuk / Daftar</h1>
+    <p class="muted">Cukup username dan kata sandi. Datamu tersimpan per akun, tidak tercampur dengan orang lain.</p>
+    <form id="authForm">
+      <label>Username
+        <input id="authUsername" type="text" autocomplete="username" placeholder="contoh: pochiie" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" title="Huruf, angka, dan underscore saja">
+      </label>
+      <label>Nama tampilan
+        <input id="authDisplayName" type="text" autocomplete="nickname" placeholder="Nama yang tampil di dashboard (saat daftar)">
+      </label>
+      <label>Kata sandi
+        <input id="authPassword" type="password" autocomplete="current-password" placeholder="Minimal 6 karakter" required minlength="6">
+      </label>
+      <p id="authError" class="error hidden"></p>
+      <div class="row">
+        <button id="loginBtn" class="btn primary" type="submit">Masuk</button>
+        <button id="registerBtn" class="btn secondary" type="button">Daftar akun baru</button>
+      </div>
+      <p class="muted small">Username tidak bisa diubah setelah daftar. Kata sandi minimal 6 karakter.</p>
+    </form>
+  </section>
+
+  <!-- ============ ONBOARDING ============ -->
+  <section id="onboardingView" class="card hidden">
+    <h1>Atur profil bulkingmu</h1>
+    <p class="muted">Isi sekali saja. Target kalori dan proteinmu dihitung otomatis dari data ini.</p>
+    <form id="profileForm">
+      <div class="grid2">
+        <label>Nama tampilan <input id="displayName" type="text" required maxlength="50"></label>
+        <label>Umur (tahun) <input id="age" type="number" required min="14" max="90"></label>
+        <label>Jenis kelamin
+          <select id="gender" required>
+            <option value="pria">Pria</option>
+            <option value="wanita">Wanita</option>
+          </select>
+        </label>
+        <label>Tinggi (cm) <input id="heightCm" type="number" required min="130" max="220" step="0.1"></label>
+        <label>Berat awal (kg) <input id="weightKg" type="number" required min="30" max="250" step="0.1"></label>
+        <label>Berat target (kg) <input id="targetWeightKg" type="number" required min="30" max="250" step="0.1"></label>
+        <label>Tingkat aktivitas
+          <select id="activityLevel" required>
+            <option value="sedentari">Sedentari — jarang bergerak</option>
+            <option value="ringan">Ringan — olahraga 1–3 hari/minggu</option>
+            <option value="sedang" selected>Sedang — olahraga 3–5 hari/minggu</option>
+            <option value="aktif">Aktif — olahraga 6–7 hari/minggu</option>
+            <option value="sangat_aktif">Sangat aktif — kerja fisik berat</option>
+          </select>
+        </label>
+      </div>
+      <p id="profileError" class="error hidden"></p>
+      <button class="btn primary" type="submit">Simpan &amp; hitung targetku</button>
+    </form>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <section id="appView" class="hidden">
+    <nav class="tabs" role="tablist" aria-label="Menu utama">
+      <button class="tab active" data-tab="dashboard" type="button">Dashboard</button>
+      <button class="tab" data-tab="food" type="button">Makan</button>
+      <button class="tab" data-tab="weight" type="button">Berat</button>
+      <button class="tab" data-tab="workout" type="button">Latihan</button>
+      <button class="tab" data-tab="profile" type="button">Profil</button>
+    </nav>
+
+    <!-- Dashboard -->
+    <div id="tab-dashboard" class="tabpane">
+      <div class="grid2">
+        <div class="card">
+          <h2>Halo, <span id="helloName">—</span> 👋</h2>
+          <p class="muted">Target hari ini: <strong id="targetLine">—</strong></p>
+          <div class="macro" id="macroCalories"></div>
+          <div class="macro" id="macroProtein"></div>
+          <div class="macro" id="macroCarbs"></div>
+          <div class="macro" id="macroFat"></div>
+          <p class="muted small" id="todaySummary">—</p>
+        </div>
+        <div class="card">
+          <h2>Status berat badan (BMI)</h2>
+          <div class="bmi-gauge" id="bmiGauge" aria-label="Indikator BMI">
+            <div class="bmi-seg seg-kurus">Kurus</div>
+            <div class="bmi-seg seg-ideal">Ideal</div>
+            <div class="bmi-seg seg-gemuk">Gemuk</div>
+            <div class="bmi-seg seg-obesitas">Obesitas</div>
+            <div class="bmi-marker" id="bmiMarker" style="left:50%"></div>
+          </div>
+          <p class="bmi-line"><strong id="bmiValue">—</strong> · <span id="bmiCategory" class="pill">—</span></p>
+          <p class="muted" id="bmiIdealRange">—</p>
+          <p class="muted small" id="bmiNote">—</p>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Progres 7 hari terakhir</h2>
+        <div id="weekBars" class="week-bars"></div>
+        <p class="muted small">Batang = kalori yang tercatat tiap hari, garis target harianmu.</p>
+      </div>
+    </div>
+
+    <!-- Makan -->
+    <div id="tab-food" class="tabpane hidden">
+      <div class="card">
+        <h2>Log makan — <span id="foodDateLabel">hari ini</span></h2>
+        <label>Tanggal <input id="foodDate" type="date"></label>
+        <form id="foodForm" class="grid2">
+          <label>Nama makanan <input id="foodName" type="text" required placeholder="contoh: Nasi + ayam" maxlength="80"></label>
+          <label>Jenis makan
+            <select id="foodMeal">
+              <option value="sarapan">Sarapan</option>
+              <option value="makan_siang">Makan siang</option>
+              <option value="makan_malam">Makan malam</option>
+              <option value="camilan">Camilan</option>
+            </select>
+          </label>
+          <label>Kalori (kkal) <input id="foodCalories" type="number" required min="0" step="1"></label>
+          <label>Protein (g) <input id="foodProtein" type="number" required min="0" step="0.1"></label>
+          <label>Karbo (g) <input id="foodCarbs" type="number" required min="0" step="0.1"></label>
+          <label>Lemak (g) <input id="foodFat" type="number" required min="0" step="0.1"></label>
+          <button class="btn primary" type="submit">+ Tambah makanan</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Preset cepat — makanan Indonesia</h3>
+        <p class="muted small">Ketuk untuk langsung menambah ke tanggal yang dipilih di atas.</p>
+        <div id="presetList" class="chips"></div>
+      </div>
+      <div class="card">
+        <h3>Daftar hari ini</h3>
+        <div id="foodList" class="list"></div>
+      </div>
+    </div>
+
+    <!-- Berat -->
+    <div id="tab-weight" class="tabpane hidden">
+      <div class="card">
+        <h2>Catat berat badan</h2>
+        <form id="weightForm" class="row">
+          <label>Tanggal <input id="weightDate" type="date" required></label>
+          <label>Berat (kg) <input id="weightInput" type="number" required min="30" max="250" step="0.1"></label>
+          <button class="btn primary" type="submit">Simpan</button>
+        </form>
+        <p class="muted small">Mencatat tanggal yang sama akan mengganti berat hari itu.</p>
+      </div>
+      <div class="card">
+        <h3>Grafik berat badan</h3>
+        <canvas id="weightChart" width="640" height="220" aria-label="Grafik berat badan"></canvas>
+      </div>
+      <div class="card">
+        <h3>Riwayat</h3>
+        <div id="weightList" class="list"></div>
+      </div>
+    </div>
+
+    <!-- Latihan -->
+    <div id="tab-workout" class="tabpane hidden">
+      <div class="card">
+        <h2>Log latihan</h2>
+        <form id="workoutForm" class="grid2">
+          <label>Tanggal <input id="workoutDate" type="date" required></label>
+          <label>Latihan <input id="workoutExercise" type="text" required placeholder="contoh: Bench press" maxlength="80"></label>
+          <label>Set <input id="workoutSets" type="number" required min="1" max="20" value="3"></label>
+          <label>Repetisi <input id="workoutReps" type="number" required min="1" max="100" value="10"></label>
+          <label>Beban (kg) <input id="workoutWeight" type="number" required min="0" step="0.5" value="0"></label>
+          <button class="btn primary" type="submit">+ Tambah latihan</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Riwayat latihan</h3>
+        <div id="workoutList" class="list"></div>
+      </div>
+    </div>
+
+    <!-- Profil -->
+    <div id="tab-profile" class="tabpane hidden">
+      <div class="card">
+        <h2>Profil &amp; target</h2>
+        <div id="profileSummary"></div>
+        <div class="row">
+          <button id="editProfileBtn" class="btn secondary" type="button">Ubah profil</button>
+          <button id="excelBtn" class="btn primary" type="button">⬇ Download Excel (.xlsx)</button>
+        </div>
+        <p class="muted small">File Excel berisi 4 sheet: Ringkasan, Log Makanan, Ringkasan Harian, dan Berat Badan — khusus akunmu.</p>
+        <p id="excelStatus" class="muted small"></p>
+        <hr>
+        <h3>Laporan bulanan</h3>
+        <p class="muted small">Unduh laporan satu bulan penuh: ringkasan bulan, ringkasan harian (semua tanggal 1–31, termasuk hari tanpa data), log makanan, dan berat badan bulan itu.</p>
+        <div class="row">
+          <label>Bulan <input id="monthPicker" type="month"></label>
+          <button id="monthlyBtn" class="btn primary" type="button">⬇ Download Laporan Bulanan (.xlsx)</button>
+        </div>
+        <p id="monthlyStatus" class="muted small"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer muted small">
+  Bulking Tracker — datamu tersimpan per akun di Supabase, dengan Row Level Security aktif.
+</footer>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
