@@ -1,4 +1,4 @@
-# Bulking Tracker — Paket Siap Hosting (GitHub Pages, TANPA LOGIN)
+# Bulking Tracker (GitHub Pages, TANPA LOGIN)
 
 Web bulking berbahasa Indonesia, **tanpa login, tanpa akun, tanpa server**: buka web, buat profil dengan nama tampilan saja, dan datanya tersimpan di perangkat masing-masing — terpisah per profil.
 
