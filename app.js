@@ -50,6 +50,7 @@ function hideError(el) { el.classList.add('hidden'); el.textContent = ''; }
 function showView(name) {
   ['authView', 'onboardingView', 'appView'].forEach((id) => $(id).classList.toggle('hidden', id !== name));
   $('logoutBtn').classList.toggle('hidden', name === 'authView');
+  document.body.classList.toggle('is-auth', name === 'authView');
 }
 
 // ---------- Perhitungan ----------
@@ -71,9 +72,9 @@ function bmiOf(p, weightKg) {
 }
 function bmiCategory(bmi) {
   if (bmi < 18.5) return { key: 'kurus', label: 'Kurus', color: '#2563eb', note: 'Di bawah rentang ideal. Fokus surplus kalori konsisten dan latihan beban.' };
-  if (bmi < 25) return { key: 'ideal', label: 'Ideal', color: '#16a34a', note: 'Berada di rentang ideal. Pertahankan surplus kecil untuk nambah massa otot.' };
-  if (bmi < 30) return { key: 'gemuk', label: 'Gemuk', color: '#d97706', note: 'Di atas rentang ideal. Bulking tetap bisa, tapi jaga surplus jangan terlalu besar.' };
-  return { key: 'obesitas', label: 'Obesitas', color: '#dc2626', note: 'Jauh di atas rentang ideal. Sebaiknya konsultasi ke tenaga kesehatan sebelum bulking agresif.' };
+  if (bmi < 25) return { key: 'ideal', label: 'Ideal', color: '#5c8a00', note: 'Berada di rentang ideal. Pertahankan surplus kecil untuk nambah massa otot.' };
+  if (bmi < 30) return { key: 'gemuk', label: 'Gemuk', color: '#e8b93e', note: 'Di atas rentang ideal. Bulking tetap bisa, tapi jaga surplus jangan terlalu besar.' };
+  return { key: 'obesitas', label: 'Obesitas', color: '#c22e2e', note: 'Jauh di atas rentang ideal. Sebaiknya konsultasi ke tenaga kesehatan sebelum bulking agresif.' };
 }
 function idealWeightRange(p) {
   const h = Number(p.height_cm) / 100;
@@ -82,6 +83,16 @@ function idealWeightRange(p) {
 function internalId(username) { return `${username.toLowerCase()}@bulking.app`; }
 function validUsername(u) { return /^[a-z0-9_]{3,20}$/.test(u); }
 function needSupabase() { if (!CONFIGURED) { toast('Supabase belum diatur — isi config.js dulu (lihat README).'); return true; } return false; }
+
+// ---------- Auth mode (tab Masuk / Daftar, sesuai versi Muse) ----------
+let authMode = 'login';
+function setAuthMode(mode) {
+  authMode = mode;
+  $('modeLoginBtn').classList.toggle('active', mode === 'login');
+  $('modeRegisterBtn').classList.toggle('active', mode === 'register');
+  $('authDisplayNameLabel').classList.toggle('hidden', mode === 'login');
+  $('loginBtn').textContent = mode === 'login' ? 'Masuk' : 'Daftar akun baru';
+}
 
 // ---------- Auth (username + kata sandi saja) ----------
 async function doRegister() {
@@ -92,7 +103,7 @@ async function doRegister() {
   if (!validUsername(username)) return showError($('authError'), 'Username 3–20 karakter, huruf/angka/underscore saja.');
   if (password.length < 6) return showError($('authError'), 'Kata sandi minimal 6 karakter.');
   hideError($('authError'));
-  $('registerBtn').disabled = true;
+  $('loginBtn').disabled = true;
   try {
     // Cek duplikat username di tabel profiles.
     const { data: existing } = await supabase.from('profiles').select('username').eq('username', username).maybeSingle();
@@ -115,7 +126,7 @@ async function doRegister() {
     await loadProfile(true);
   } catch (e) {
     showError($('authError'), e.message || 'Pendaftaran gagal.');
-  } finally { $('registerBtn').disabled = false; }
+  } finally { $('loginBtn').disabled = false; }
 }
 
 async function doLogin(e) {
@@ -201,9 +212,9 @@ async function enterApp() {
   await refreshAll();
 }
 
-// ---------- Tabs ----------
+// ---------- Tabs (bottom nav 4 item; tombol [data-tab] lain ikut jalan) ----------
 function switchTab(name) {
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.bottom-nav .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${name}`));
   if (name === 'dashboard') refreshDashboard();
   if (name === 'food') refreshFood();
@@ -321,22 +332,30 @@ function buildMonthlyReportData(profile, targets, foods, weights, year, month) {
 }
 
 // ---------- Dashboard ----------
-function macroBar(el, label, eaten, target, unit, green) {
+function macroBar(el, label, eaten, target, unit, kind) {
   const pct = target > 0 ? Math.min(100, Math.round((eaten / target) * 100)) : 0;
   el.innerHTML = `<div class="macro-head"><span>${label}</span><strong>${fmt(eaten, unit === 'g' ? 1 : 0)} / ${fmt(target, unit === 'g' ? 1 : 0)} ${unit} · ${pct}%</strong></div>
-    <div class="bar${green ? ' green' : ''}"><span style="width:${pct}%"></span></div>`;
+    <div class="bar ${kind || ''}"><span style="width:${pct}%"></span></div>`;
 }
 async function refreshDashboard() {
   if (!profile) return;
   const t = calcTargets(profile);
-  $('targetLine').textContent = `${fmt(t.targetCal)} kkal · protein ${fmt(t.protein, 1)} g · karbo ${fmt(t.carbs, 1)} g · lemak ${fmt(t.fat, 1)} g`;
+  // Pill header: hanya "Target X kkal" (rincian makro ada di bar di bawah).
+  $('targetLine').textContent = `${fmt(t.targetCal)} kkal`;
   const rows = await fetchFood(todayStr());
   const s = sumMacros(rows);
-  macroBar($('macroCalories'), 'Kalori', s.calories, t.targetCal, 'kkal', false);
-  macroBar($('macroProtein'), 'Protein', s.protein, t.protein, 'g', true);
-  macroBar($('macroCarbs'), 'Karbo', s.carbs, t.carbs, 'g', true);
-  macroBar($('macroFat'), 'Lemak', s.fat, t.fat, 'g', true);
+  macroBar($('macroCalories'), 'Kalori', s.calories, t.targetCal, 'kkal', 'calories');
+  macroBar($('macroProtein'), 'Protein', s.protein, t.protein, 'g', 'protein');
+  macroBar($('macroCarbs'), 'Karbo', s.carbs, t.carbs, 'g', 'carbs');
+  macroBar($('macroFat'), 'Lemak', s.fat, t.fat, 'g', 'fat');
   const remain = Math.round(t.targetCal - s.calories);
+  // Cincin progres kalori: 196x196, r=90 → keliling 2πr ≈ 565,48.
+  const pctCal = t.targetCal > 0 ? Math.min(1, Math.max(0, s.calories / t.targetCal)) : 0;
+  const ringC = 2 * Math.PI * 90;
+  const arc = $('calRingArc');
+  if (arc) { arc.style.strokeDasharray = String(ringC); arc.style.strokeDashoffset = String(ringC * (1 - pctCal)); }
+  const remainEl = $('calRingRemain');
+  if (remainEl) remainEl.textContent = fmt(Math.max(0, remain));
   $('todaySummary').textContent = remain >= 0
     ? `Sisa ${fmt(remain)} kkal hari ini. ${rows.length} makanan tercatat.`
     : `Sudah lewat ${fmt(-remain)} kkal dari target hari ini. Bagus, surplus tercapai.`;
@@ -352,6 +371,8 @@ async function refreshDashboard() {
   $('bmiValue').textContent = `BMI ${fmt(bmi, 1)} (${fmt(w, 1)} kg)`;
   const pill = $('bmiCategory');
   pill.textContent = cat.label; pill.className = `pill ${cat.key}`;
+  // Segmen gauge yang aktif penuh, sisanya redup (opacity 35% via CSS).
+  document.querySelectorAll('#bmiGauge .bmi-seg').forEach((seg) => seg.classList.toggle('active', seg.dataset.cat === cat.key));
   $('bmiIdealRange').textContent = `Rentang berat idealmu: ${fmt(range.min, 1)}–${fmt(range.max, 1)} kg (BMI 18,5–24,9). Targetmu: ${fmt(profile.target_weight_kg, 1)} kg.`;
   $('bmiNote').textContent = cat.note;
   // Progres 7 hari.
@@ -408,23 +429,28 @@ async function refreshFood() {
 function drawWeightChart(rows) {
   const c = $('weightChart'); const ctx = c.getContext('2d');
   const W = c.width, H = c.height;
+  const cs = getComputedStyle(document.documentElement);
+  const dimColor = (cs.getPropertyValue('--dim') || '#888').trim();
+  const borderColor = (cs.getPropertyValue('--border') || '#e3e6ea').trim();
+  const accentBright = (cs.getPropertyValue('--accent-bright') || '#86c400').trim();
+  const accent = (cs.getPropertyValue('--accent') || '#5c8a00').trim();
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--muted') || '#888';
+  ctx.fillStyle = dimColor;
   ctx.font = '12px system-ui';
   if (rows.length < 2) { ctx.fillText('Butuh minimal 2 catatan berat untuk menggambar grafik.', 16, H / 2); return; }
   const vals = rows.map((r) => Number(r.weight_kg));
   const min = Math.min(...vals) - 1, max = Math.max(...vals) + 1;
   const px = (i) => 44 + (i * (W - 64)) / (rows.length - 1);
   const py = (v) => H - 28 - ((v - min) / (max - min)) * (H - 56);
-  ctx.strokeStyle = '#e3e6ea'; ctx.beginPath();
+  ctx.strokeStyle = borderColor; ctx.beginPath();
   for (let g = 0; g <= 4; g++) { const y = 14 + g * ((H - 42) / 4); ctx.moveTo(44, y); ctx.lineTo(W - 20, y); }
   ctx.stroke();
-  ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2.5; ctx.beginPath();
+  ctx.strokeStyle = accentBright; ctx.lineWidth = 2.5; ctx.beginPath();
   rows.forEach((r, i) => { const x = px(i), y = py(Number(r.weight_kg)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
   ctx.stroke();
-  ctx.fillStyle = '#16a34a';
+  ctx.fillStyle = accent;
   rows.forEach((r, i) => { ctx.beginPath(); ctx.arc(px(i), py(Number(r.weight_kg)), 4, 0, Math.PI * 2); ctx.fill(); });
-  ctx.fillStyle = '#6b7280';
+  ctx.fillStyle = dimColor;
   ctx.fillText(fmt(max, 1) + ' kg', 4, 18);
   ctx.fillText(fmt(min, 1) + ' kg', 4, H - 18);
   const last = rows[rows.length - 1];
@@ -471,16 +497,18 @@ function renderProfileSummary() {
   const bmi = bmiOf(profile, profile.weight_kg);
   const cat = bmiCategory(bmi);
   const range = idealWeightRange(profile);
-  $('profileSummary').innerHTML = `<dl class="kv">
+  $('profileSummary').innerHTML = `<div class="mini-grid">
+    <div class="mini-box"><span>BMR</span><strong>${fmt(t.bmr)} kkal</strong></div>
+    <div class="mini-box"><span>TDEE</span><strong>${fmt(t.tdee)} kkal</strong></div>
+    <div class="mini-box"><span>Target bulking</span><strong>${fmt(t.targetCal)} kkal</strong></div>
+    <div class="mini-box mini-box--wide"><span>Makro harian</span><strong>P ${fmt(t.protein, 1)} · K ${fmt(t.carbs, 1)} · L ${fmt(t.fat, 1)} g</strong></div>
+  </div><dl class="kv">
     <dt>Username</dt><dd>@${profile.username}</dd>
     <dt>Nama</dt><dd>${profile.display_name || '—'}</dd>
     <dt>Umur / Jenis kelamin</dt><dd>${profile.age || '—'} th · ${profile.gender === 'wanita' ? 'Wanita' : 'Pria'}</dd>
     <dt>Tinggi / Berat</dt><dd>${fmt(profile.height_cm, 1)} cm · ${fmt(profile.weight_kg, 1)} kg</dd>
     <dt>Berat target</dt><dd>${fmt(profile.target_weight_kg, 1)} kg</dd>
     <dt>Aktivitas</dt><dd>${ACTIVITY_LABEL[profile.activity_level] || '—'}</dd>
-    <dt>BMR / TDEE</dt><dd>${fmt(t.bmr)} / ${fmt(t.tdee)} kkal</dd>
-    <dt>Target bulking</dt><dd>${fmt(t.targetCal)} kkal (TDEE + 300)</dd>
-    <dt>Protein / Karbo / Lemak</dt><dd>${fmt(t.protein, 1)} g / ${fmt(t.carbs, 1)} g / ${fmt(t.fat, 1)} g</dd>
     <dt>BMI</dt><dd>${fmt(bmi, 1)} · ${cat.label}</dd>
     <dt>Berat ideal</dt><dd>${fmt(range.min, 1)}–${fmt(range.max, 1)} kg</dd>
   </dl>`;
@@ -885,12 +913,19 @@ async function exportMonthlyExcel() {
 }
 
 // ---------- Tema ----------
+// Dasar: prefers-color-scheme (CSS). Toggle manual menyimpan pilihan di
+// localStorage dan memetakan ke token gelap/terang yang sama via data-theme.
+function effectiveDark() {
+  const saved = localStorage.getItem('bt-theme');
+  if (saved) return saved === 'dark';
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
 function initTheme() {
   const saved = localStorage.getItem('bt-theme');
   if (saved) document.documentElement.setAttribute('data-theme', saved);
-  $('themeBtn').textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+  $('themeBtn').textContent = effectiveDark() ? '☀️' : '🌙';
   $('themeBtn').addEventListener('click', () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    const next = effectiveDark() ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('bt-theme', next);
     $('themeBtn').textContent = next === 'dark' ? '☀️' : '🌙';
@@ -910,9 +945,14 @@ function init() {
   $('weightDate').value = todayStr();
   $('workoutDate').value = todayStr();
   $('monthPicker').value = todayStr().slice(0, 7); // bulan berjalan, YYYY-MM
-  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-  $('authForm').addEventListener('submit', doLogin);
-  $('registerBtn').addEventListener('click', doRegister);
+  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $('modeLoginBtn').addEventListener('click', () => setAuthMode('login'));
+  $('modeRegisterBtn').addEventListener('click', () => setAuthMode('register'));
+  $('authForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (authMode === 'login') doLogin(e);
+    else doRegister();
+  });
   $('logoutBtn').addEventListener('click', doLogout);
   $('profileForm').addEventListener('submit', saveProfile);
   $('editProfileBtn').addEventListener('click', () => showView('onboardingView'));

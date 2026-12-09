@@ -4,6 +4,10 @@ Web bulking berbahasa Indonesia: daftar/masuk cukup **username + kata sandi** (t
 
 > **Deskripsi utama aplikasi:** “Naikin berat badan dengan terukur — hitung kalori, atur protein, dan pantau progresmu tiap hari.”
 
+## Tampilan (disamakan dengan versi Muse)
+
+Tampilan paket ini disamakan dengan versi Muse: palet sage/lime (`#eef0e6` / `#5c8a00` / `#86c400` terang, `#121417` / `#c6f24e` gelap mengikuti `prefers-color-scheme`, toggle bulan manual memakai token yang sama), font condensed uppercase untuk semua judul dan angka besar, latar solid tanpa gradien/shadow (flat), kartu `rounded-3xl` (24px), halaman login terpusat 448px dengan judul tiga baris “MAKAN. / SURPLUS. / NAIK MASSA.” dan tab Masuk/Daftar, dashboard kolom tunggal 768px dengan cincin progres kalori 196px, gauge BMI 4 segmen, batang 7 hari, dan bottom nav tetap berisi Hari Ini / Makanan / Berat / Profil (log Latihan tetap ada, dibuka lewat kartu “Latihan” di dashboard). Styling file Excel tidak berubah (tetap header oranye ber-styling seperti sebelumnya).
+
 ## Fitur
 
 - **Auth username + kata sandi saja.** Username unik (3–20 karakter, huruf/angka/underscore, disimpan lowercase). Data tiap akun terpisah.
@@ -26,7 +30,7 @@ Web bulking berbahasa Indonesia: daftar/masuk cukup **username + kata sandi** (t
 ```
 bulking-tracker-hosting/
 ├── index.html                  # Aplikasi (semua halaman: auth, onboarding, dashboard, makan, berat, latihan, profil)
-├── styles.css                  # Tema terang/gelap, aksen oranye + hijau, mobile responsive
+├── styles.css                  # Tema sage/lime ala versi Muse (terang + gelap), font condensed, kartu rounded-3xl, bottom nav
 ├── app.js                      # Semua logika: auth, kalkulator, log, grafik, export Excel
 ├── config.js.example           # Contoh config Supabase → salin jadi config.js (lihat langkah 4)
 ├── .env.example                # Referensi variabel (untuk Vercel / lokal, bukan dibaca Pages)
