@@ -126,7 +126,7 @@ body.is-auth .brand { display: none; }
 
 /* ---------- Layout umum ---------- */
 .container { max-width: 768px; margin: 0 auto; padding: 20px 16px 128px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 24px; padding: 20px; margin-bottom: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 24px; padding: 20px; margin-bottom: 20px; overflow: hidden; }
 .tabpane { display: flex; flex-direction: column; gap: 20px; }
 .tabpane > .card { margin-bottom: 0; }
 label { display: block; font-weight: 500; font-size: 14px; color: var(--dim); margin-bottom: 12px; min-width: 0; }
@@ -134,18 +134,57 @@ label { display: block; font-weight: 500; font-size: 14px; color: var(--dim); ma
    tinggi, jadi label tanggal/bulan sejajar dengan input di sebelahnya. */
 input, select { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 40px; height: 48px; margin-top: 6px; padding: 10px 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
 input:focus, select:focus { outline: none; border-color: var(--accent); }
-/* Input tanggal/bulan di iOS Safari: WebKit menampilkan teks tanggal
-   TERPUSAT dan field-nya punya min-content lebar, sehingga input
-   tampak lebih tinggi/lebar sendiri dan tepi kanannya terpotong.
-   Paksa rata kiri + boleh menyusut. JANGAN pakai appearance:none —
-   itu mematikan date picker native iOS. */
-input[type="date"], input[type="month"] { min-width: 0; max-width: 100%; text-align: left; }
+/* Input tanggal/bulan di iOS Safari — perbaikan 9 Des 2026 (r2):
+   Perbaikan grid saja (minmax(0,1fr) + min-width:0, sudah live) TIDAK
+   cukup di iPhone asli: di screenshot Pochiie (9 Des 15:56 WIB, juga
+   di Private tab 16:20 WIB) input Tanggal tetap lebih lebar + lebih
+   tinggi dari input lain, teksnya terpusat, tepi kanannya terpotong.
+   Penyebabnya adalah bug WebKit yang terdokumentasi, bukan grid:
+   - Safari merender input temporal sebagai `display: inline-flex`
+     yang MENGABAIKAN `width: 100%` (iOS 17; gomakethings.com,
+     "Fixing temporal input styling in Safari"); `display: block`
+     di input temporal malah menimbulkan padding bawah acak sehingga
+     input tampak lebih tinggi (bug yang sama).
+   - WebKit salah menghitung "maximum date width" sehingga nilai
+     tanggal yang tampil meluber (bugs.webkit.org/show_bug.cgi?id=290080);
+     laporan iPhone terbaru (iOS 26) masih mengalaminya meski sudah
+     `width:100%; max-width:100%; min-width:0`.
+   Perbaikannya: `appearance: textfield` pada input tanggal/bulan.
+   Ini HANYA melepas rendering native inline-flex-nya (termasuk ikon
+   kalender kecil di kanan) supaya input berperilaku seperti textbox
+   biasa dan menuruti `width: 100%` — tipenya tetap `type="date"`,
+   jadi mengetuk field tetap membuka date picker native iOS, dan
+   `value`/`min`/`max`/validasi tetap jalan seperti biasa.
+   Aturan min-width/text-align lama dipertahankan sebagai pengaman. */
+input[type="date"], input[type="month"] { -webkit-appearance: textfield; appearance: textfield; min-width: 0; max-width: 100%; text-align: left; }
 input[type="date"]::-webkit-datetime-edit,
 input[type="month"]::-webkit-datetime-edit { min-width: 0; text-align: left; }
 input[type="date"]::-webkit-datetime-edit-fields-wrapper,
 input[type="month"]::-webkit-datetime-edit-fields-wrapper { min-width: 0; }
-input[type="date"]::-webkit-calendar-picker-indicator,
-input[type="month"]::-webkit-calendar-picker-indicator { flex-shrink: 0; margin-left: 4px; }
+/* Padding bawaan tiap bagian tanggal di shadow DOM Safari membuat
+   input temporal lebih tinggi dari input lain — nol-kan semuanya
+   (gomakethings.com, "Fixing temporal input styling in Safari"). */
+::-webkit-datetime-edit,
+::-webkit-datetime-edit-fields-wrapper,
+::-webkit-datetime-edit-text,
+::-webkit-datetime-edit-day-field,
+::-webkit-datetime-edit-month-field,
+::-webkit-datetime-edit-year-field { padding: 0; }
+input::-webkit-inner-spin-button { height: auto; }
+/* Kompensasi iOS (body.is-ios ditandai app.js init, 9 Des 2026 r3):
+   diukur dari screenshot iPhone Pochiie + direproduksi di WebKit asli
+   (MiniBrowser WPE 26.6, paksa box-sizing:content-box): kontrol
+   date/month native iOS menghitung width/height sebagai content-box,
+   jadi input jadi 362x70 padahal mestinya 332x48 (padding+border
+   30px horizontal / 22px vertikal ditambahkan di atas width:100% /
+   height:48px). appearance:textfield (r2) TIDAK memperbaiki ini —
+   di simulasi yang sama input tetap 362x70. Maka di iOS saja kurangi
+   tepat sebesar padding+border supaya totalnya kembali 100% x 48px.
+   Hanya aktif bila body.is-ios; engine lain (border-box) tidak
+   tersentuh — tanpa kelas ini, aturan yang sama akan membuat input
+   jadi 302x26. Picker native iOS tetap jalan (tanpa appearance:none). */
+body.is-ios input[type="date"],
+body.is-ios input[type="month"] { width: calc(100% - 30px); height: 26px; min-height: 0; }
 /* minmax(0,1fr) — lihat komentar anti-overflow di atas: `1fr` saja
    tidak boleh menyusut di bawah min-content (input date WebKit). */
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
@@ -244,12 +283,19 @@ input[type="month"]::-webkit-calendar-picker-indicator { flex-shrink: 0; margin-
 .pill.gemuk { background: #e8b93e; }
 .pill.obesitas { background: #c22e2e; }
 
-/* 7 hari terakhir */
-.week-bars { display: flex; gap: 8px; align-items: flex-end; height: 128px; }
-.week-bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+/* 7 hari terakhir — dipercantik 9 Des 2026: angka kalori DI ATAS batang,
+   warna tegas (hijau = mencapai target harian, abu-abu = belum), label
+   hari di bawah. .bar-area adalah area tetap untuk batang, supaya tinggi
+   % selalu dihitung dari area yang sama, bukan dari tinggi kolom. */
+.week-bars { display: flex; gap: 8px; align-items: stretch; height: 156px; }
+.week-bar { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.week-bar .val { font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.week-bar .val.met { color: var(--accent); }
+.week-bar .val.low { color: var(--dim); }
+.week-bar .bar-area { flex: 1; width: 100%; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
 .week-bar .col { width: 100%; max-width: 44px; background: var(--accent-bright); border-radius: 6px 6px 0 0; min-height: 4px; }
 .week-bar .col.low { background: var(--surface2); }
-.week-bar span { font-size: 12px; color: var(--dim); }
+.week-bar .day { font-size: 12px; color: var(--dim); line-height: 1.2; }
 
 /* Tombol pindah ke Latihan (di dashboard, karena bottom nav hanya 4 item) */
 .workout-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 24px; padding: 20px; cursor: pointer; font: inherit; text-align: left; color: var(--text); }

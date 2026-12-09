@@ -340,9 +340,10 @@ function refreshDashboard() {
   all.forEach((r) => { byDay[r.date] = (byDay[r.date] || 0) + Number(r.calories || 0); });
   $('weekBars').innerHTML = days.map((d) => {
     const v = byDay[d] || 0;
+    const met = v >= t.targetCal;
     const h = Math.min(100, Math.round((v / t.targetCal) * 100));
     const label = new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'short' });
-    return `<div class="week-bar"><div class="col${v < t.targetCal ? ' low' : ''}" style="height:${Math.max(4, h)}%"></div><span>${label}</span><span>${fmt(v)}</span></div>`;
+    return `<div class="week-bar"><span class="val${met ? ' met' : ' low'}">${fmt(v)}</span><div class="bar-area"><div class="col${met ? '' : ' low'}" style="height:${Math.max(4, h)}%"></div></div><span class="day">${label}</span></div>`;
   }).join('');
 }
 
@@ -436,27 +437,73 @@ function drawWeightChart(rows) {
   const borderColor = (cs.getPropertyValue('--border') || '#e3e6ea').trim();
   const accentBright = (cs.getPropertyValue('--accent-bright') || '#86c400').trim();
   const accent = (cs.getPropertyValue('--accent') || '#5c8a00').trim();
+  const amber = (cs.getPropertyValue('--fat') || '#e8b93e').trim();
+  const surface = (cs.getPropertyValue('--surface') || '#ffffff').trim();
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = dimColor;
   ctx.font = '12px system-ui';
   if (rows.length < 2) { ctx.fillText('Butuh minimal 2 catatan berat untuk menggambar grafik.', 16, H / 2); return; }
   const vals = rows.map((r) => Number(r.weight_kg));
-  const min = Math.min(...vals) - 1, max = Math.max(...vals) + 1;
-  const px = (i) => 44 + (i * (W - 64)) / (rows.length - 1);
-  const py = (v) => H - 28 - ((v - min) / (max - min)) * (H - 56);
-  ctx.strokeStyle = borderColor; ctx.beginPath();
-  for (let g = 0; g <= 4; g++) { const y = 14 + g * ((H - 42) / 4); ctx.moveTo(44, y); ctx.lineTo(W - 20, y); }
+  const target = profile && Number(profile.target_weight_kg) ? Number(profile.target_weight_kg) : null;
+  let min = Math.min(...vals) - 1, max = Math.max(...vals) + 1;
+  if (target !== null) { min = Math.min(min, target - 0.5); max = Math.max(max, target + 0.5); }
+  const L = 46, R = 16, T = 16, B = 26; // padding area plot
+  const px = (i) => L + (i * (W - L - R)) / (rows.length - 1);
+  const py = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  const pts = rows.map((r, i) => [px(i), py(Number(r.weight_kg))]);
+  // Grid + label sumbu Y (atas/tengah/bawah).
+  ctx.strokeStyle = borderColor; ctx.lineWidth = 1; ctx.beginPath();
+  for (let g = 0; g <= 4; g++) { const y = T + g * ((H - T - B) / 4); ctx.moveTo(L, y); ctx.lineTo(W - R, y); }
   ctx.stroke();
-  ctx.strokeStyle = accentBright; ctx.lineWidth = 2.5; ctx.beginPath();
-  rows.forEach((r, i) => { const x = px(i), y = py(Number(r.weight_kg)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-  ctx.stroke();
-  ctx.fillStyle = accent;
-  rows.forEach((r, i) => { ctx.beginPath(); ctx.arc(px(i), py(Number(r.weight_kg)), 4, 0, Math.PI * 2); ctx.fill(); });
-  ctx.fillStyle = dimColor;
-  ctx.fillText(fmt(max, 1) + ' kg', 4, 18);
-  ctx.fillText(fmt(min, 1) + ' kg', 4, H - 18);
-  const last = rows[rows.length - 1];
-  ctx.fillText(fmtDate(last.date), W - 110, H - 6);
+  ctx.fillStyle = dimColor; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(fmt(max, 1) + ' kg', 4, T + 2);
+  ctx.fillText(fmt((max + min) / 2, 1) + ' kg', 4, T + (H - T - B) / 2);
+  ctx.fillText(fmt(min, 1) + ' kg', 4, H - B - 2);
+  // Garis target (putus-putus, kuning) + labelnya.
+  if (target !== null) {
+    const y = py(target);
+    ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = amber; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = amber; ctx.textAlign = 'right';
+    ctx.fillText('Target ' + fmt(target, 1) + ' kg', W - R, Math.max(10, y - 10));
+    ctx.textAlign = 'left';
+  }
+  // Isi area di bawah kurva (aksen, transparan).
+  const hex = accentBright.replace('#', '');
+  const rgba = (a) => `rgba(${parseInt(hex.slice(0, 2), 16)}, ${parseInt(hex.slice(2, 4), 16)}, ${parseInt(hex.slice(4, 6), 16)}, ${a})`;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  smoothPath(ctx, pts);
+  ctx.lineTo(pts[pts.length - 1][0], H - B);
+  ctx.lineTo(pts[0][0], H - B);
+  ctx.closePath();
+  ctx.fillStyle = rgba(0.14); ctx.fill();
+  // Kurva halus (Catmull-Rom -> Bezier) + titik berbingkai.
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); smoothPath(ctx, pts);
+  ctx.strokeStyle = accentBright; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+  pts.forEach(([x, y]) => {
+    ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = accent; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+  });
+  // Label tanggal: awal, tengah, akhir — rapi di bawah sumbu. Label tepi
+  // diratakan ke dalam (kiri/kanan) supaya tidak terpotong tepi canvas.
+  ctx.fillStyle = dimColor; ctx.textBaseline = 'top';
+  const xi = [...new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1])];
+  xi.forEach((i) => {
+    ctx.textAlign = i === 0 ? 'left' : (i === rows.length - 1 ? 'right' : 'center');
+    ctx.fillText(fmtDate(rows[i].date), i === 0 ? L : (i === rows.length - 1 ? W - R : px(i)), H - 18);
+  });
+  ctx.textAlign = 'left';
+}
+// Kurva halus melewati semua titik (Catmull-Rom): path sudah di-moveTo titik pertama.
+function smoothPath(ctx, pts) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0], p2[1]);
+  }
 }
 function refreshWeight() {
   applyDateLimits();
@@ -1173,6 +1220,14 @@ function attachCoreListeners() {
   });
 }
 function init() {
+  // iOS Safari: kontrol tanggal/bulan native dirender content-box
+  // (padding+border ditambahkan di atas width/height), sehingga input
+  // meluber ~30px ke kanan dan ~22px lebih tinggi dari input lain.
+  // Tandai <body> supaya CSS bisa mengompensasi hanya di iOS — engine
+  // lain sudah border-box dan tidak boleh tersentuh.
+  try {
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) document.body.classList.add('is-ios');
+  } catch (e) { /* abaikan */ }
   try { initTheme(); } catch (e) { console.error('initTheme gagal:', e); }
   try { attachCoreListeners(); } catch (e) { console.error('attachCoreListeners gagal:', e); }
   try {
