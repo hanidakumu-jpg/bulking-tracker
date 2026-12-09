@@ -81,7 +81,28 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 16px; background: var(--bg); color: var(--text); line-height: 1.55; overflow-x: clip; }
+/* Anti-overflow HP (iOS Safari): `overflow-x: clip` di body saja tidak
+   cukup — Safari lama tidak mengenal `clip`, dan `html` yang meluber
+   tetap membuat halaman bisa digeser ke kanan. `hidden` di html adalah
+   fallback untuk Safari lama; `clip` di body tetap dipakai bila
+   didukung. Jangan hapus baris ini: tanpanya kartu yang melebar di
+   WebKit akan membuat halaman bisa di-scroll horizontal. */
+html { overflow-x: hidden; max-width: 100%; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 16px; background: var(--bg); color: var(--text); line-height: 1.55; overflow-x: hidden; overflow-x: clip; max-width: 100%; }
+/* Akar overflow di iOS Safari: `1fr` = minmax(auto, 1fr), jadi track
+   grid/flex TIDAK BOLEH menyusut di bawah min-content kontennya.
+   `input[type=date]` di WebKit punya min-content yang besar (field
+   tanggal + ikon kalender), sehingga grid form mengembang dan kartu
+   melebar melewati viewport HP — tepi kanan kartu/input terpotong
+   seperti di screenshot Pochiie. minmax(0,1fr) + min-width:0 di semua
+   rantai (container > tabpane > card > grid > label > input) memaksa
+   semuanya boleh menyusut sampai selebar viewport. */
+.container, .card, .tabpane, main { min-width: 0; max-width: 100%; }
+.tabpane > * { min-width: 0; }
+.grid2 > * { min-width: 0; }
+.row > * { min-width: 0; }
+.dash-header > * { min-width: 0; }
+.workout-link > * { min-width: 0; }
 /* Outline hanya untuk navigasi keyboard: rapi, berwarna aksen, mengikuti
    radius tombol — bukan kotak besar default browser setelah diketuk. */
 button:focus-visible, .chip:focus-visible, .chip-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -108,12 +129,26 @@ body.is-auth .brand { display: none; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 24px; padding: 20px; margin-bottom: 20px; }
 .tabpane { display: flex; flex-direction: column; gap: 20px; }
 .tabpane > .card { margin-bottom: 0; }
-label { display: block; font-weight: 500; font-size: 14px; color: var(--dim); margin-bottom: 12px; }
+label { display: block; font-weight: 500; font-size: 14px; color: var(--dim); margin-bottom: 12px; min-width: 0; }
 /* Tinggi eksplisit 48px: input date/month/number/text/select semua sama
    tinggi, jadi label tanggal/bulan sejajar dengan input di sebelahnya. */
-input, select { display: block; width: 100%; min-height: 40px; height: 48px; margin-top: 6px; padding: 10px 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
+input, select { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 40px; height: 48px; margin-top: 6px; padding: 10px 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
 input:focus, select:focus { outline: none; border-color: var(--accent); }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+/* Input tanggal/bulan di iOS Safari: WebKit menampilkan teks tanggal
+   TERPUSAT dan field-nya punya min-content lebar, sehingga input
+   tampak lebih tinggi/lebar sendiri dan tepi kanannya terpotong.
+   Paksa rata kiri + boleh menyusut. JANGAN pakai appearance:none —
+   itu mematikan date picker native iOS. */
+input[type="date"], input[type="month"] { min-width: 0; max-width: 100%; text-align: left; }
+input[type="date"]::-webkit-datetime-edit,
+input[type="month"]::-webkit-datetime-edit { min-width: 0; text-align: left; }
+input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+input[type="month"]::-webkit-datetime-edit-fields-wrapper { min-width: 0; }
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="month"]::-webkit-calendar-picker-indicator { flex-shrink: 0; margin-left: 4px; }
+/* minmax(0,1fr) — lihat komentar anti-overflow di atas: `1fr` saja
+   tidak boleh menyusut di bawah min-content (input date WebKit). */
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
 /* Grid form: tombol submit menempati sel terakhir dan selebar kolomnya,
    jadi sejajar dengan input di atasnya. Tombol harus setinggi input
    (48px) DAN punya margin-bottom 12px yang sama seperti label — tanpa
@@ -134,7 +169,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
    dihitung sebagai kotak label, sehingga tombol di sebelahnya (yang
    disejajarkan flex-end) turun 12px di bawah input. Gap .row yang
    mengatur jarak antar-baris. */
-.row label { flex: 1; min-width: 140px; margin-bottom: 0; }
+.row label { flex: 1 1 140px; min-width: 0; margin-bottom: 0; }
 /* Baris aksi (Ubah profil + Excel, Bulan + Download laporan, Berat +
    Simpan, Cadangkan + Pulihkan): di HP menumpuk rapi full-width dengan
    rata kiri yang sama; di desktop tetap berdampingan. Tombol di baris
@@ -154,7 +189,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .banner.warn { border-color: var(--fat); }
 /* Banner error: merah, terlihat jelas. */
 .banner.error { border-color: var(--danger); color: var(--danger); font-weight: 600; }
-.toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 50; }
+.toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 50; max-width: calc(100vw - 32px); text-align: center; }
 
 /* ---------- Login ---------- */
 .auth-view { max-width: 448px; margin: 0 auto; padding: 40px 20px; }
@@ -162,7 +197,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .auth-title { font-family: var(--font-display); font-size: 48px; line-height: 0.95; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; margin: 0 0 12px; }
 .auth-title .accent-text { color: var(--accent); }
 .auth-sub { font-size: 16px; color: var(--dim); margin: 0 0 24px; }
-.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface2); border-radius: 16px; padding: 4px; margin-bottom: 20px; }
+.auth-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surface2); border-radius: 16px; padding: 4px; margin-bottom: 20px; }
 .auth-tab { font: inherit; font-weight: 700; font-size: 14px; min-height: 40px; padding: 10px 12px; border: none; border-radius: 12px; background: transparent; color: var(--dim); cursor: pointer; }
 .auth-tab.active { background: var(--accent); color: var(--on-accent); }
 .auth-submit { width: 100%; padding: 14px 16px; }
@@ -221,7 +256,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .workout-link .wl-title { font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; }
 
 /* ---------- Bottom nav ---------- */
-.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr); max-width: 768px; margin: 0 auto; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); z-index: 20; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 768px; margin: 0 auto; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
 .bottom-nav .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; border-radius: 12px; outline: none; cursor: pointer; padding: 8px 4px; min-height: 40px; color: var(--dim); font: inherit; }
 .bottom-nav .tab-icon { font-size: 22px; line-height: 1; }
 .bottom-nav .tab-label { font-size: 12px; font-weight: 600; }
@@ -259,10 +294,10 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .profile-item .btn-sm { white-space: nowrap; }
 .list-item small { color: var(--dim); display: block; }
 .icon-btn { width: 40px; height: 40px; border-radius: 12px; background: none; border: none; cursor: pointer; font-size: 16px; padding: 4px; color: var(--danger); flex-shrink: 0; }
-.kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; font-size: 15px; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; font-size: 15px; }
 .kv dt { color: var(--dim); }
 .kv dd { margin: 0; font-weight: 700; text-align: right; }
-.mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .mini-box { background: var(--bg); border-radius: 16px; padding: 14px; min-width: 0; }
 .mini-box span { display: block; font-size: 12px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
 .mini-box strong { font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; overflow-wrap: anywhere; line-height: 1.25; }
@@ -271,14 +306,14 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .mini-box--wide { grid-column: span 2; }
 .mini-box--wide { grid-column: span 2; }
 .footer { text-align: center; padding: 16px; }
-canvas { width: 100%; height: auto; }
+canvas { width: 100%; height: auto; max-width: 100%; display: block; }
 
 @media (max-width: 640px) {
-  .grid2 { grid-template-columns: 1fr; }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
   .brand small { display: none; }
   .container { padding: 16px 12px 128px; }
   .card { padding: 16px; }
-  .mini-grid { grid-template-columns: 1fr 1fr; }
+  .mini-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Topbar HP: judul tidak membungkus, tombol Ganti Profil jadi ikon saja
      supaya tidak meluber keluar layar (penyebab overflow 1px di 360px). */
   .topbar { padding: 12px; gap: 8px; }
