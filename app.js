@@ -76,7 +76,57 @@ let profile = null; // profil aktif (referensi ke objek di store.profiles)
 
 // ---------- Helper DOM ----------
 const $ = (id) => document.getElementById(id);
-const todayStr = () => new Date().toISOString().slice(0, 10);
+
+// ---------- Tanggal realtime (WIB) ----------
+// todayStr() HARUS tanggal WIB, bukan UTC: new Date().toISOString()
+// adalah UTC, jadi di dini hari WIB (00:00–06:59) tanggalnya masih
+// hari kemarin. Intl 'en-CA' menghasilkan format YYYY-MM-DD.
+const WIB_TZ = 'Asia/Jakarta';
+function todayStr() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: WIB_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch (e) {
+    // Fallback: geser UTC +7 jam secara manual.
+    return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+}
+const currentMonthStr = () => todayStr().slice(0, 7);
+// Tanggal WIB n hari lalu (untuk grafik 7 hari) — hitung dari tanggal
+// WIB, bukan dari Date lokal/UTC, supaya tidak meleset di dini hari.
+function wibDaysAgo(n) {
+  const [y, m, d] = todayStr().split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  dt.setUTCDate(dt.getUTCDate() - n);
+  return dt.toISOString().slice(0, 10);
+}
+const FUTURE_DATE_MSG = 'Tanggal tidak boleh di masa depan — pilih hari ini atau sebelumnya.';
+const FUTURE_MONTH_MSG = 'Bulan tidak boleh di masa depan — pilih bulan berjalan atau sebelumnya.';
+// Perbandingan string YYYY-MM-DD / YYYY-MM valid secara leksikografis.
+const isFutureDate = (iso) => typeof iso === 'string' && iso.length >= 10 && iso > todayStr();
+const isFutureMonth = (ym) => typeof ym === 'string' && ym.length >= 7 && ym > currentMonthStr();
+// Pasang batas max = hari ini (WIB) ke semua input tanggal dan bulan
+// berjalan ke monthPicker. Dipanggil saat init DAN setiap kali tab/view
+// dibuka, supaya kalau aplikasi dibiarkan terbuka melewati tengah malam,
+// batasnya ikut berubah ke hari baru (realtime).
+function applyDateLimits() {
+  const today = todayStr();
+  ['foodDate', 'weightDate', 'workoutDate'].forEach((id) => { const el = $(id); if (el) el.max = today; });
+  const mp = $('monthPicker');
+  if (mp) mp.max = currentMonthStr();
+}
+// Validasi satu input tanggal: bila di masa depan, kembalikan ke hari
+// ini + tampilkan pesan MERAH. Mengembalikan true bila tanggal boleh dipakai.
+function validateDateInput(el, errEl) {
+  if (!el || !el.value) return true;
+  if (isFutureDate(el.value)) {
+    el.value = todayStr();
+    if (errEl) showError(errEl, FUTURE_DATE_MSG);
+    else toast(FUTURE_DATE_MSG);
+    return false;
+  }
+  if (errEl) hideError(errEl);
+  return true;
+}
 const fmt = (n, d = 0) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 const slug = (s) => String(s || 'profil').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'profil';
@@ -213,6 +263,7 @@ function enterApp() {
 
 // ---------- Tabs ----------
 function switchTab(name) {
+  applyDateLimits();
   document.querySelectorAll('.bottom-nav .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${name}`));
   if (name === 'dashboard') refreshDashboard();
@@ -283,7 +334,7 @@ function refreshDashboard() {
   $('bmiNote').textContent = cat.note;
   // Progres 7 hari.
   const days = [];
-  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
+  for (let i = 6; i >= 0; i--) { days.push(wibDaysAgo(i)); }
   const all = fetchFoodRange(days[0], days[6]);
   const byDay = {};
   all.forEach((r) => { byDay[r.date] = (byDay[r.date] || 0) + Number(r.calories || 0); });
@@ -337,17 +388,30 @@ function resetPresets() {
   toast('Preset bawaan dikembalikan.');
 }
 function addFood(item) {
+  // Tanggal masa depan tidak boleh tersimpan (mis. diketik manual).
+  if (isFutureDate(item.date)) {
+    const fd = $('foodDate'); if (fd) fd.value = todayStr();
+    showError($('foodError'), FUTURE_DATE_MSG);
+    return false;
+  }
+  hideError($('foodError'));
   profile.foods.push({ id: uid(), date: item.date, meal_type: item.meal_type, food_name: item.name,
     calories: Number(item.calories) || 0, protein_g: Number(item.protein) || 0, carbs_g: Number(item.carbs) || 0, fat_g: Number(item.fat) || 0 });
   saveStore();
   toast(`${item.name} ditambahkan.`);
   refreshFood();
+  return true;
 }
 function refreshFood() {
   // Preset dirender ulang di sini (bukan hanya saat init, karena saat init
   // profil aktif masih null) supaya chip selalu mengikuti profil aktif.
   renderPresets();
-  const date = $('foodDate').value || todayStr();
+  applyDateLimits();
+  let date = $('foodDate').value || todayStr();
+  // Bila tanggal yang tersisa (mis. diketik manual / aplikasi dibiarkan
+  // terbuka melewati tengah malam) sudah lewat hari ini, kembalikan ke
+  // hari ini dan beri tahu dengan pesan merah.
+  if (isFutureDate(date)) { date = todayStr(); showError($('foodError'), FUTURE_DATE_MSG); }
   $('foodDate').value = date;
   $('foodDateLabel').textContent = fmtDate(date);
   const rows = fetchFood(date);
@@ -395,6 +459,8 @@ function drawWeightChart(rows) {
   ctx.fillText(fmtDate(last.date), W - 110, H - 6);
 }
 function refreshWeight() {
+  applyDateLimits();
+  if (isFutureDate($('weightDate').value)) $('weightDate').value = todayStr();
   $('weightDate').value = $('weightDate').value || todayStr();
   const rows = fetchWeights();
   drawWeightChart(rows);
@@ -414,6 +480,8 @@ function refreshWeight() {
 
 // ---------- Latihan ----------
 function refreshWorkouts() {
+  applyDateLimits();
+  if (isFutureDate($('workoutDate').value)) $('workoutDate').value = todayStr();
   $('workoutDate').value = $('workoutDate').value || todayStr();
   const rows = fetchWorkouts();
   $('workoutList').innerHTML = rows.length ? rows.map((r) => `
@@ -793,9 +861,18 @@ async function exportExcel() {
 // rata-rata tebal, freeze pane, autofilter, format angka, warna kategori
 // BMI dan warna % target (hijau >=100%, kuning 80–99%, merah <80%).
 async function exportMonthlyExcel() {
+  // Validasi bulan DULU, sebelum cek ExcelJS — supaya bulan masa depan
+  // selalu ditolak dengan pesan merah, walau CDN Excel sedang mati.
+  const monthStr = $('monthPicker').value || currentMonthStr();
+  if (isFutureMonth(monthStr)) {
+    $('monthPicker').value = currentMonthStr();
+    const s = $('monthlyStatus');
+    s.textContent = FUTURE_MONTH_MSG;
+    s.classList.add('error');
+    return;
+  }
   if (!window.ExcelJS) { const s = $('monthlyStatus'); s.textContent = 'Library Excel gagal dimuat — periksa koneksi internet lalu muat ulang halaman dan coba lagi.'; s.classList.add('error'); return; }
   $('monthlyStatus').classList.remove('error');
-  const monthStr = $('monthPicker').value || todayStr().slice(0, 7);
   const [year, month] = monthStr.split('-').map(Number);
   $('monthlyBtn').disabled = true;
   $('monthlyStatus').textContent = `Menyiapkan laporan ${MONTHS_ID[month - 1]} ${year}…`;
@@ -1042,20 +1119,39 @@ function attachCoreListeners() {
   on('presetForm', 'submit', addPreset);
   on('resetPresetsBtn', 'click', resetPresets);
   on('restoreFile', 'change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importBackup(f); e.target.value = ''; });
-  on('foodDate', 'change', refreshFood);
+  on('foodDate', 'change', () => { validateDateInput($('foodDate'), $('foodError')); refreshFood(); });
+  on('weightDate', 'change', () => { validateDateInput($('weightDate'), $('weightError')); refreshWeight(); });
+  on('workoutDate', 'change', () => { validateDateInput($('workoutDate'), $('workoutError')); refreshWorkouts(); });
+  on('monthPicker', 'change', () => {
+    if (isFutureMonth($('monthPicker').value)) {
+      $('monthPicker').value = currentMonthStr();
+      const s = $('monthlyStatus');
+      s.textContent = FUTURE_MONTH_MSG;
+      s.classList.add('error');
+    } else { const s = $('monthlyStatus'); s.classList.remove('error'); s.textContent = ''; }
+  });
   on('foodForm', 'submit', (e) => {
     e.preventDefault();
-    addFood({
-      name: $('foodName').value.trim(), meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr(),
+    // novalidate: cek required di JS supaya pesan merah kita yang tampil
+    // (validasi native browser akan memblokir submit sebelum handler jalan,
+    // sehingga pesan "tanggal masa depan" tidak pernah terlihat).
+    const foodName = $('foodName').value.trim();
+    if (!foodName) { showError($('foodError'), 'Nama makanan wajib diisi.'); return; }
+    if (!validateDateInput($('foodDate'), $('foodError'))) return;
+    const ok = addFood({
+      name: foodName, meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr(),
       calories: Number($('foodCalories').value), protein: Number($('foodProtein').value),
       carbs: Number($('foodCarbs').value), fat: Number($('foodFat').value),
     });
+    if (!ok) return;
     e.target.reset(); $('foodDate').value = $('foodDate').value || todayStr();
   });
   on('weightForm', 'submit', (e) => {
     e.preventDefault();
+    if (!validateDateInput($('weightDate'), $('weightError'))) return;
     const d = $('weightDate').value, w = Number($('weightInput').value);
     if (!d || !w) { toast('Isi tanggal dan berat dulu.'); return; }
+    hideError($('weightError'));
     const ex = profile.weights.find((r) => r.date === d);
     if (ex) ex.weight_kg = w; else profile.weights.push({ id: uid(), date: d, weight_kg: w });
     saveStore();
@@ -1064,7 +1160,11 @@ function attachCoreListeners() {
   });
   on('workoutForm', 'submit', (e) => {
     e.preventDefault();
-    profile.workouts.push({ id: uid(), date: $('workoutDate').value, exercise: $('workoutExercise').value.trim(),
+    const exercise = $('workoutExercise').value.trim();
+    if (!exercise) { showError($('workoutError'), 'Nama latihan wajib diisi.'); return; }
+    if (!validateDateInput($('workoutDate'), $('workoutError'))) return;
+    hideError($('workoutError'));
+    profile.workouts.push({ id: uid(), date: $('workoutDate').value, exercise,
       sets: Number($('workoutSets').value), reps: Number($('workoutReps').value), weight_kg: Number($('workoutWeight').value) });
     saveStore();
     toast('Latihan ditambahkan.');
@@ -1077,11 +1177,19 @@ function init() {
   try { attachCoreListeners(); } catch (e) { console.error('attachCoreListeners gagal:', e); }
   try {
     renderPresets();
+    applyDateLimits();
     $('foodDate').value = todayStr();
     $('weightDate').value = todayStr();
     $('workoutDate').value = todayStr();
-    $('monthPicker').value = todayStr().slice(0, 7);
+    $('monthPicker').value = currentMonthStr();
   } catch (e) { console.error('Preset/tanggal gagal:', e); }
+  // Realtime: batas tanggal ikut berubah bila aplikasi dibiarkan terbuka
+  // melewati tengah malam, dan saat kembali ke tab/jendela ini.
+  try {
+    setInterval(applyDateLimits, 60000);
+    window.addEventListener('focus', applyDateLimits);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) applyDateLimits(); });
+  } catch (e) { console.error('Batas tanggal realtime gagal:', e); }
   // Tanpa login: langsung ke pemilih profil, atau ke profil aktif bila sudah ada.
   try {
     profile = activeProfile();

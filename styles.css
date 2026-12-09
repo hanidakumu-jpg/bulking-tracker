@@ -115,14 +115,32 @@ input, select { display: block; width: 100%; min-height: 40px; height: 48px; mar
 input:focus, select:focus { outline: none; border-color: var(--accent); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
 /* Grid form: tombol submit menempati sel terakhir dan selebar kolomnya,
-   jadi sejajar dengan input di atasnya. */
-.grid2 > .btn { align-self: end; }
+   jadi sejajar dengan input di atasnya. Tombol harus setinggi input
+   (48px) DAN punya margin-bottom 12px yang sama seperti label — tanpa
+   itu tombol turun: atasnya tidak sejajar dengan atas input di
+   sebelahnya (bug form preset: tombol "+ Simpan preset" turun di bawah
+   input Lemak). */
+.grid2 > .btn { align-self: end; height: 48px; margin-bottom: 12px; display: inline-flex; align-items: center; justify-content: center; }
+/* Baris aksi form preset: kedua tombol berbagi baris sama lebar di
+   desktop, dan menumpuk full-width sama lebar di HP (aturan
+   .row.actions di bawah). */
+.preset-actions { margin-top: 16px; }
+/* Spesifisitas harus mengalahkan .row.actions > .btn (3 class) — dengan
+   2 class saja aturan ini kalah dan tombol kembali lebar natural
+   (162px vs 252px di desktop). */
+.row.actions.preset-actions > .btn { flex: 1 1 0; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-.row label { flex: 1; min-width: 140px; }
+/* Label di dalam .row tidak boleh punya margin-bottom: margin itu ikut
+   dihitung sebagai kotak label, sehingga tombol di sebelahnya (yang
+   disejajarkan flex-end) turun 12px di bawah input. Gap .row yang
+   mengatur jarak antar-baris. */
+.row label { flex: 1; min-width: 140px; margin-bottom: 0; }
 /* Baris aksi (Ubah profil + Excel, Bulan + Download laporan, Berat +
    Simpan, Cadangkan + Pulihkan): di HP menumpuk rapi full-width dengan
-   rata kiri yang sama; di desktop tetap berdampingan. */
-.row.actions > .btn { flex: 0 1 auto; }
+   rata kiri yang sama; di desktop tetap berdampingan. Tombol di baris
+   ini tingginya 48px, sama seperti input di sebelahnya (mis. tombol
+   Simpan di Catat Berat Badan tidak lagi lebih pendek/turun). */
+.row.actions > .btn { flex: 0 1 auto; height: 48px; display: inline-flex; align-items: center; justify-content: center; }
 
 /* ---------- Tombol ---------- */
 .btn { font: inherit; font-weight: 700; min-height: 40px; padding: 10px 16px; border-radius: 16px; border: 1px solid transparent; cursor: pointer; }
@@ -214,14 +232,20 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 /* ---------- Makan / daftar / chip ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .chip { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; min-height: 40px; max-width: 100%; overflow-wrap: break-word; text-align: left; }
-.chip:hover { border-color: var(--accent); }
 /* Chip preset yang bisa dihapus: bungkus pill berisi chip + tombol ✕ kecil.
    Tombol ✕ tidak menambah lebar berlebih dan tidak merusak wrap chip. */
 .chip-wrap { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); overflow: hidden; }
 .chip-wrap .chip { border: none; border-radius: 0; background: transparent; min-height: 36px; padding: 6px 4px 6px 12px; flex: 1; min-width: 0; }
-.chip-wrap:hover { border-color: var(--accent); }
 .chip-del { flex-shrink: 0; width: 30px; min-height: 36px; border: none; background: transparent; color: var(--dim); font-size: 13px; font-weight: 700; cursor: pointer; padding: 0 6px 0 2px; }
-.chip-del:hover { color: var(--danger); }
+/* Hover HANYA di perangkat yang punya hover (mouse). Di layar sentuh,
+   :hover menempel setelah chip diketuk, sehingga chip yang baru diketuk
+   ("Nasi putih" di screenshot Pochiie) tampak punya border lime
+   permanen — padahal itu hanya sisa hover, bukan state aktif. */
+@media (hover: hover) {
+  .chip:hover { border-color: var(--accent); }
+  .chip-wrap:hover { border-color: var(--accent); }
+  .chip-del:hover { color: var(--danger); }
+}
 .list { display: grid; gap: 8px; }
 .list-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 12px; background: var(--surface2); border-radius: 12px; min-width: 0; }
 /* Kolom teks boleh menyusut dan membungkus — tidak menembus tombol hapus. */

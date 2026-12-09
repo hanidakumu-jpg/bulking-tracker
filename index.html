@@ -140,7 +140,7 @@
     <div id="tab-food" class="tabpane hidden">
       <div class="card">
         <h2>Log makan — <span id="foodDateLabel">hari ini</span></h2>
-        <form id="foodForm" class="grid2">
+        <form id="foodForm" class="grid2" novalidate>
           <label>Tanggal <input id="foodDate" type="date"></label>
           <label>Nama makanan <input id="foodName" type="text" required placeholder="contoh: Nasi + ayam" maxlength="80"></label>
           <label>Jenis makan
@@ -157,22 +157,25 @@
           <label>Lemak (g) <input id="foodFat" type="number" required min="0" step="0.1"></label>
           <button class="btn primary" type="submit">+ Tambah makanan</button>
         </form>
+        <p id="foodError" class="error hidden"></p>
       </div>
       <div class="card">
         <h3>Preset cepat — makanan Indonesia</h3>
         <p class="muted small">Ketuk untuk langsung menambah ke tanggal yang dipilih di atas. Ketuk ✕ di chip untuk menghapus preset.</p>
         <div id="presetList" class="chips"></div>
-        <form id="presetForm" class="grid2" style="margin-top:16px">
-          <label>Nama preset <input id="presetName" type="text" required placeholder="contoh: Ayam geprek 1 porsi" maxlength="80"></label>
-          <label>Kalori (kkal) <input id="presetCalories" type="number" required min="0" step="1" placeholder="450"></label>
-          <label>Protein (g) <input id="presetProtein" type="number" min="0" step="0.1" value="0"></label>
-          <label>Karbo (g) <input id="presetCarbs" type="number" min="0" step="0.1" value="0"></label>
-          <label>Lemak (g) <input id="presetFat" type="number" min="0" step="0.1" value="0"></label>
-          <button class="btn primary" type="submit">+ Simpan preset</button>
+        <form id="presetForm" style="margin-top:16px">
+          <div class="grid2">
+            <label>Nama preset <input id="presetName" type="text" required placeholder="contoh: Ayam geprek 1 porsi" maxlength="80"></label>
+            <label>Kalori (kkal) <input id="presetCalories" type="number" required min="0" step="1" placeholder="450"></label>
+            <label>Protein (g) <input id="presetProtein" type="number" min="0" step="0.1" value="0"></label>
+            <label>Karbo (g) <input id="presetCarbs" type="number" min="0" step="0.1" value="0"></label>
+            <label>Lemak (g) <input id="presetFat" type="number" min="0" step="0.1" value="0"></label>
+          </div>
+          <div class="row actions preset-actions">
+            <button class="btn primary" type="submit">+ Simpan preset</button>
+            <button id="resetPresetsBtn" class="btn ghost" type="button">Kembalikan preset bawaan</button>
+          </div>
         </form>
-        <div style="margin-top:12px">
-          <button id="resetPresetsBtn" class="btn ghost btn-sm" type="button">Kembalikan preset bawaan</button>
-        </div>
       </div>
       <div class="card">
         <h3>Daftar hari ini</h3>
@@ -184,11 +187,12 @@
     <div id="tab-weight" class="tabpane hidden">
       <div class="card">
         <h2>Catat berat badan</h2>
-        <form id="weightForm" class="row actions">
+        <form id="weightForm" class="row actions" novalidate>
           <label>Tanggal <input id="weightDate" type="date" required></label>
           <label>Berat (kg) <input id="weightInput" type="number" required min="30" max="250" step="0.1"></label>
           <button class="btn primary" type="submit">Simpan</button>
         </form>
+        <p id="weightError" class="error hidden"></p>
         <p class="muted small">Mencatat tanggal yang sama akan mengganti berat hari itu.</p>
       </div>
       <div class="card">
@@ -206,7 +210,7 @@
       <div class="card">
         <h2>Log latihan</h2>
         <button type="button" class="btn ghost btn-sm" data-tab="dashboard">← Kembali ke Hari Ini</button>
-        <form id="workoutForm" class="grid2" style="margin-top:16px">
+        <form id="workoutForm" class="grid2" style="margin-top:16px" novalidate>
           <label>Tanggal <input id="workoutDate" type="date" required></label>
           <label>Latihan <input id="workoutExercise" type="text" required placeholder="contoh: Bench press" maxlength="80"></label>
           <label>Set <input id="workoutSets" type="number" required min="1" max="20" value="3"></label>
@@ -214,6 +218,7 @@
           <label>Beban (kg) <input id="workoutWeight" type="number" required min="0" step="0.5" value="0"></label>
           <button class="btn primary" type="submit">+ Tambah latihan</button>
         </form>
+        <p id="workoutError" class="error hidden"></p>
       </div>
       <div class="card">
         <h3>Riwayat latihan</h3>
