@@ -24,7 +24,7 @@
   </div>
   <div class="top-actions">
     <button id="themeBtn" class="btn ghost" type="button" title="Ganti tema">🌙</button>
-    <button id="switchProfileBtn" class="btn ghost hidden" type="button">Ganti Profil</button>
+    <button id="switchProfileBtn" class="btn ghost hidden" type="button" aria-label="Ganti Profil" title="Ganti Profil">Ganti Profil</button>
   </div>
 </header>
 
@@ -140,8 +140,8 @@
     <div id="tab-food" class="tabpane hidden">
       <div class="card">
         <h2>Log makan — <span id="foodDateLabel">hari ini</span></h2>
-        <label>Tanggal <input id="foodDate" type="date"></label>
         <form id="foodForm" class="grid2">
+          <label>Tanggal <input id="foodDate" type="date"></label>
           <label>Nama makanan <input id="foodName" type="text" required placeholder="contoh: Nasi + ayam" maxlength="80"></label>
           <label>Jenis makan
             <select id="foodMeal">
@@ -160,8 +160,19 @@
       </div>
       <div class="card">
         <h3>Preset cepat — makanan Indonesia</h3>
-        <p class="muted small">Ketuk untuk langsung menambah ke tanggal yang dipilih di atas.</p>
+        <p class="muted small">Ketuk untuk langsung menambah ke tanggal yang dipilih di atas. Ketuk ✕ di chip untuk menghapus preset.</p>
         <div id="presetList" class="chips"></div>
+        <form id="presetForm" class="grid2" style="margin-top:16px">
+          <label>Nama preset <input id="presetName" type="text" required placeholder="contoh: Ayam geprek 1 porsi" maxlength="80"></label>
+          <label>Kalori (kkal) <input id="presetCalories" type="number" required min="0" step="1" placeholder="450"></label>
+          <label>Protein (g) <input id="presetProtein" type="number" min="0" step="0.1" value="0"></label>
+          <label>Karbo (g) <input id="presetCarbs" type="number" min="0" step="0.1" value="0"></label>
+          <label>Lemak (g) <input id="presetFat" type="number" min="0" step="0.1" value="0"></label>
+          <button class="btn primary" type="submit">+ Simpan preset</button>
+        </form>
+        <div style="margin-top:12px">
+          <button id="resetPresetsBtn" class="btn ghost btn-sm" type="button">Kembalikan preset bawaan</button>
+        </div>
       </div>
       <div class="card">
         <h3>Daftar hari ini</h3>
@@ -173,7 +184,7 @@
     <div id="tab-weight" class="tabpane hidden">
       <div class="card">
         <h2>Catat berat badan</h2>
-        <form id="weightForm" class="row">
+        <form id="weightForm" class="row actions">
           <label>Tanggal <input id="weightDate" type="date" required></label>
           <label>Berat (kg) <input id="weightInput" type="number" required min="30" max="250" step="0.1"></label>
           <button class="btn primary" type="submit">Simpan</button>
@@ -215,7 +226,7 @@
       <div class="card">
         <h2>Profil &amp; target</h2>
         <div id="profileSummary"></div>
-        <div class="row">
+        <div class="row actions">
           <button id="editProfileBtn" class="btn secondary" type="button">Ubah profil</button>
           <button id="excelBtn" class="btn primary" type="button">⬇ Download Excel (.xlsx)</button>
         </div>
@@ -224,7 +235,7 @@
         <hr>
         <h3>Laporan bulanan</h3>
         <p class="muted small">Unduh laporan satu bulan penuh: ringkasan bulan, ringkasan harian (semua tanggal 1–31, termasuk hari tanpa data), log makanan, dan berat badan bulan itu.</p>
-        <div class="row">
+        <div class="row actions">
           <label>Bulan <input id="monthPicker" type="month"></label>
           <button id="monthlyBtn" class="btn primary" type="button">⬇ Download Laporan Bulanan (.xlsx)</button>
         </div>
@@ -239,7 +250,7 @@
       <div class="card">
         <h3>Cadangan data (pindah HP)</h3>
         <p class="muted small">Data tersimpan di perangkat ini. Cadangkan berkala supaya tidak hilang bila ganti HP atau hapus cache. File cadangan berisi SEMUA profil di perangkat ini.</p>
-        <div class="row">
+        <div class="row actions">
           <button id="backupBtn" class="btn primary" type="button">⬇ Cadangkan data (.json)</button>
           <button id="restoreBtn" class="btn secondary" type="button">⬆ Pulihkan cadangan (.json)</button>
           <input id="restoreFile" type="file" accept=".json,application/json" class="hidden">

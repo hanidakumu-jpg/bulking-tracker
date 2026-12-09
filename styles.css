@@ -81,7 +81,11 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 16px; background: var(--bg); color: var(--text); line-height: 1.55; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 16px; background: var(--bg); color: var(--text); line-height: 1.55; overflow-x: clip; }
+/* Outline hanya untuk navigasi keyboard: rapi, berwarna aksen, mengikuti
+   radius tombol — bukan kotak besar default browser setelah diketuk. */
+button:focus-visible, .chip:focus-visible, .chip-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
 h1 { font-family: var(--font-display); font-size: 30px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; line-height: 1.05; margin: 0 0 8px; }
 h2 { font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; margin: 0 0 12px; }
 h3 { font-family: var(--font-display); font-size: 18px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; margin: 0 0 10px; }
@@ -93,9 +97,9 @@ h3 { font-family: var(--font-display); font-size: 18px; font-weight: 800; text-t
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
 body.is-auth .topbar { background: transparent; border-bottom-color: transparent; }
 body.is-auth .brand { display: none; }
-.brand { display: flex; gap: 12px; align-items: center; }
+.brand { display: flex; gap: 12px; align-items: center; min-width: 0; }
 .brand-mark { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1; flex-shrink: 0; }
-.brand strong { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; line-height: 1.1; }
+.brand strong { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand small { color: var(--dim); display: block; font-size: 12px; max-width: 640px; }
 .top-actions { display: flex; gap: 8px; flex-shrink: 0; margin-left: auto; }
 
@@ -105,11 +109,20 @@ body.is-auth .brand { display: none; }
 .tabpane { display: flex; flex-direction: column; gap: 20px; }
 .tabpane > .card { margin-bottom: 0; }
 label { display: block; font-weight: 500; font-size: 14px; color: var(--dim); margin-bottom: 12px; }
-input, select { display: block; width: 100%; min-height: 40px; margin-top: 6px; padding: 10px 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
+/* Tinggi eksplisit 48px: input date/month/number/text/select semua sama
+   tinggi, jadi label tanggal/bulan sejajar dengan input di sebelahnya. */
+input, select { display: block; width: 100%; min-height: 40px; height: 48px; margin-top: 6px; padding: 10px 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
 input:focus, select:focus { outline: none; border-color: var(--accent); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+/* Grid form: tombol submit menempati sel terakhir dan selebar kolomnya,
+   jadi sejajar dengan input di atasnya. */
+.grid2 > .btn { align-self: end; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .row label { flex: 1; min-width: 140px; }
+/* Baris aksi (Ubah profil + Excel, Bulan + Download laporan, Berat +
+   Simpan, Cadangkan + Pulihkan): di HP menumpuk rapi full-width dengan
+   rata kiri yang sama; di desktop tetap berdampingan. */
+.row.actions > .btn { flex: 0 1 auto; }
 
 /* ---------- Tombol ---------- */
 .btn { font: inherit; font-weight: 700; min-height: 40px; padding: 10px 16px; border-radius: 16px; border: 1px solid transparent; cursor: pointer; }
@@ -191,17 +204,31 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 
 /* ---------- Bottom nav ---------- */
 .bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr); max-width: 768px; margin: 0 auto; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
-.bottom-nav .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; cursor: pointer; padding: 8px 4px; min-height: 40px; color: var(--dim); font: inherit; }
+.bottom-nav .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; border-radius: 12px; outline: none; cursor: pointer; padding: 8px 4px; min-height: 40px; color: var(--dim); font: inherit; }
 .bottom-nav .tab-icon { font-size: 22px; line-height: 1; }
 .bottom-nav .tab-label { font-size: 12px; font-weight: 600; }
-.bottom-nav .tab.active { color: var(--accent); }
+/* Tab aktif: warna aksen + latar pill lembut — tanpa outline kotak. */
+.bottom-nav .tab.active { color: var(--accent); background: var(--surface2); }
+.bottom-nav .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- Makan / daftar / chip ---------- */
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; min-height: 40px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.chip { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; min-height: 40px; max-width: 100%; overflow-wrap: break-word; text-align: left; }
 .chip:hover { border-color: var(--accent); }
+/* Chip preset yang bisa dihapus: bungkus pill berisi chip + tombol ✕ kecil.
+   Tombol ✕ tidak menambah lebar berlebih dan tidak merusak wrap chip. */
+.chip-wrap { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); overflow: hidden; }
+.chip-wrap .chip { border: none; border-radius: 0; background: transparent; min-height: 36px; padding: 6px 4px 6px 12px; flex: 1; min-width: 0; }
+.chip-wrap:hover { border-color: var(--accent); }
+.chip-del { flex-shrink: 0; width: 30px; min-height: 36px; border: none; background: transparent; color: var(--dim); font-size: 13px; font-weight: 700; cursor: pointer; padding: 0 6px 0 2px; }
+.chip-del:hover { color: var(--danger); }
 .list { display: grid; gap: 8px; }
-.list-item { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--surface2); border-radius: 12px; }
+.list-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 12px; background: var(--surface2); border-radius: 12px; min-width: 0; }
+/* Kolom teks boleh menyusut dan membungkus — tidak menembus tombol hapus. */
+.list-item > div:first-child { flex: 1; min-width: 0; }
+.list-item > .row { flex-shrink: 0; }
+.list-item strong, .list-item small { overflow-wrap: break-word; }
+.list-item > strong:last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 /* Kartu profil di pemilih profil / tab Profil (versi tanpa login). */
 .profile-item { align-items: center; }
 .profile-item .row { align-items: center; margin: 0; }
@@ -212,9 +239,12 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .kv dt { color: var(--dim); }
 .kv dd { margin: 0; font-weight: 700; text-align: right; }
 .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-.mini-box { background: var(--bg); border-radius: 16px; padding: 14px; }
+.mini-box { background: var(--bg); border-radius: 16px; padding: 14px; min-width: 0; }
 .mini-box span { display: block; font-size: 12px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
-.mini-box strong { font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; }
+.mini-box strong { font-family: var(--font-display); font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; overflow-wrap: anywhere; line-height: 1.25; }
+/* Makro harian kini sel biasa (bukan --wide): grid 2x2 seimbang, tidak ada
+   kolom kosong di bawah Target Bulking. */
+.mini-box--wide { grid-column: span 2; }
 .mini-box--wide { grid-column: span 2; }
 .footer { text-align: center; padding: 16px; }
 canvas { width: 100%; height: auto; }
@@ -225,4 +255,20 @@ canvas { width: 100%; height: auto; }
   .container { padding: 16px 12px 128px; }
   .card { padding: 16px; }
   .mini-grid { grid-template-columns: 1fr 1fr; }
+  /* Topbar HP: judul tidak membungkus, tombol Ganti Profil jadi ikon saja
+     supaya tidak meluber keluar layar (penyebab overflow 1px di 360px). */
+  .topbar { padding: 12px; gap: 8px; }
+  .brand-mark { width: 36px; height: 36px; font-size: 20px; }
+  .brand strong { font-size: 17px; }
+  .top-actions { gap: 6px; }
+  .top-actions .btn { padding: 10px 12px; }
+  #switchProfileBtn { font-size: 0; }
+  #switchProfileBtn::before { content: '👤'; font-size: 18px; }
+  /* Baris aksi menumpuk full-width, rata kiri sama. */
+  .row.actions { flex-direction: column; align-items: stretch; }
+  .row.actions > label, .row.actions > .btn { width: 100%; flex: 1 1 auto; }
+  /* Tombol-tombol utama kartu menumpuk rapi full-width di HP. */
+  #newProfileBtn { width: 100%; }
+  #profileForm > .btn[type="submit"] { width: 100%; }
+  .workout-link { flex-wrap: wrap; }
 }

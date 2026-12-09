@@ -38,8 +38,15 @@ function profileWorkouts(p) { return (p && p.workouts) || []; }
 function newProfile(name) {
   const p = { id: uid(), display_name: name, age: null, gender: 'pria', height_cm: null,
     weight_kg: null, target_weight_kg: null, activity_level: 'sedang', created_at: new Date().toISOString(),
-    foods: [], weights: [], workouts: [] };
+    foods: [], weights: [], workouts: [], presets: PRESETS.map((x) => ({ ...x })) };
   store.profiles.push(p); store.activeProfileId = p.id; saveStore(); return p;
+}
+// Preset cepat per profil. Profil lama (sebelum fitur edit preset) belum
+// punya field presets — isi dengan 10 preset bawaan saat pertama dibuka.
+function profilePresets(p) {
+  if (!p) return [];
+  if (!Array.isArray(p.presets)) { p.presets = PRESETS.map((x) => ({ ...x })); saveStore(); }
+  return p.presets;
 }
 function deleteProfile(id) {
   store.profiles = store.profiles.filter((p) => p.id !== id);
@@ -291,12 +298,43 @@ function refreshDashboard() {
 
 // ---------- Makan ----------
 function renderPresets() {
-  $('presetList').innerHTML = PRESETS.map((p, i) =>
-    `<button class="chip" type="button" data-preset="${i}">${p.name} · ${p.calories} kkal</button>`).join('');
+  const presets = profilePresets(profile);
+  $('presetList').innerHTML = presets.map((p, i) =>
+    `<span class="chip-wrap"><button class="chip" type="button" data-preset="${i}">${escapeHtml(p.name)} · ${fmt(p.calories)} kkal</button><button class="chip-del" type="button" data-del-preset="${i}" title="Hapus preset ${escapeHtml(p.name)}" aria-label="Hapus preset ${escapeHtml(p.name)}">✕</button></span>`).join('');
   $('presetList').querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
-    const p = PRESETS[Number(b.dataset.preset)];
+    const p = profilePresets(profile)[Number(b.dataset.preset)];
+    if (!p) return;
     addFood({ ...p, meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr() });
   }));
+  $('presetList').querySelectorAll('[data-del-preset]').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const presets2 = profilePresets(profile);
+    const removed = presets2.splice(Number(b.dataset.delPreset), 1)[0];
+    saveStore(); renderPresets();
+    toast(removed ? `Preset "${removed.name}" dihapus.` : 'Preset dihapus.');
+  }));
+}
+function addPreset(e) {
+  e.preventDefault();
+  if (!profile) return;
+  const name = $('presetName').value.trim();
+  const calories = Number($('presetCalories').value);
+  const protein = Number($('presetProtein').value) || 0;
+  const carbs = Number($('presetCarbs').value) || 0;
+  const fat = Number($('presetFat').value) || 0;
+  if (!name) return toast('Nama preset wajib diisi.');
+  if (!Number.isFinite(calories) || calories < 0) return toast('Kalori preset harus diisi angka ≥ 0.');
+  profilePresets(profile).push({ name, calories, protein, carbs, fat });
+  saveStore(); renderPresets();
+  e.target.reset();
+  $('presetProtein').value = '0'; $('presetCarbs').value = '0'; $('presetFat').value = '0';
+  toast(`Preset "${name}" ditambahkan.`);
+}
+function resetPresets() {
+  if (!profile) return;
+  profile.presets = PRESETS.map((x) => ({ ...x }));
+  saveStore(); renderPresets();
+  toast('Preset bawaan dikembalikan.');
 }
 function addFood(item) {
   profile.foods.push({ id: uid(), date: item.date, meal_type: item.meal_type, food_name: item.name,
@@ -306,6 +344,9 @@ function addFood(item) {
   refreshFood();
 }
 function refreshFood() {
+  // Preset dirender ulang di sini (bukan hanya saat init, karena saat init
+  // profil aktif masih null) supaya chip selalu mengikuti profil aktif.
+  renderPresets();
   const date = $('foodDate').value || todayStr();
   $('foodDate').value = date;
   $('foodDateLabel').textContent = fmtDate(date);
@@ -396,7 +437,7 @@ function renderProfileSummary() {
     <div class="mini-box"><span>BMR</span><strong>${fmt(t.bmr)} kkal</strong></div>
     <div class="mini-box"><span>TDEE</span><strong>${fmt(t.tdee)} kkal</strong></div>
     <div class="mini-box"><span>Target bulking</span><strong>${fmt(t.targetCal)} kkal</strong></div>
-    <div class="mini-box mini-box--wide"><span>Makro harian</span><strong>P ${fmt(t.protein, 1)} · K ${fmt(t.carbs, 1)} · L ${fmt(t.fat, 1)} g</strong></div>
+    <div class="mini-box"><span>Makro harian</span><strong>P ${fmt(t.protein, 1)} · K ${fmt(t.carbs, 1)} · L ${fmt(t.fat, 1)} g</strong></div>
   </div><dl class="kv">
     <dt>Nama</dt><dd>${escapeHtml(profile.display_name || '—')}</dd>
     <dt>Umur / Jenis kelamin</dt><dd>${profile.age || '—'} th · ${profile.gender === 'wanita' ? 'Wanita' : 'Pria'}</dd>
@@ -998,6 +1039,8 @@ function attachCoreListeners() {
   on('monthlyBtn', 'click', exportMonthlyExcel);
   on('backupBtn', 'click', exportBackup);
   on('restoreBtn', 'click', () => $('restoreFile').click());
+  on('presetForm', 'submit', addPreset);
+  on('resetPresetsBtn', 'click', resetPresets);
   on('restoreFile', 'change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importBackup(f); e.target.value = ''; });
   on('foodDate', 'change', refreshFood);
   on('foodForm', 'submit', (e) => {
