@@ -2,7 +2,16 @@
 // Auth HANYA username + password di UI. Di balik layar, Supabase Auth
 // butuh alamat berbentuk akun internal `${username}@bulking.app`.
 // Alamat internal itu TIDAK PERNAH ditampilkan ke user.
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+//
+// PENTING — Supabase TIDAK BOLEH dimuat lewat static import ESM di atas
+// file ini. Static import dari CDN yang gagal/diblokir akan mematikan
+// SELURUH modul sebelum init() jalan, sehingga tombol tema dan tab
+// Masuk/Daftar tidak bereaksi sama sekali (bug yang terjadi 9 Des 2026).
+// Karena itu app.js adalah classic script dan Supabase dimuat secara
+// non-blokir: (1) UMD lewat <script> di index.html (window.supabase),
+// (2) fallback dynamic import() dengan try/catch. UI dan semua listener
+// dipasang dulu di init(); Supabase menyusul secara async. Kalau keduanya
+// gagal, UI tetap hidup dan auth menampilkan pesan yang jelas, bukan diam.
 
 // ---------- Konfigurasi ----------
 // Diisi dari config.js (window.SUPABASE_CONFIG) atau window.__ENV__.
@@ -11,7 +20,59 @@ const ENV = (window.SUPABASE_CONFIG || window.__ENV__ || {});
 const SUPABASE_URL = ENV.SUPABASE_URL || ENV.url || '';
 const SUPABASE_ANON_KEY = ENV.SUPABASE_ANON_KEY || ENV.anonKey || '';
 const CONFIGURED = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && !SUPABASE_URL.includes('PASTE'));
-const supabase = CONFIGURED ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+// Client Supabase — diisi oleh loadSupabase() secara async. Semua kode
+// memakai variabel `supabaseClient` ini (atau getSupabase()); jangan pernah
+// membuat client lain. Bernilai null sampai berhasil dimuat.
+let supabaseClient = null;
+let supabaseLoadError = false;
+let supabaseLoadPromise = null;
+function getSupabase() { return supabaseClient; }
+async function loadSupabase() {
+  if (supabaseLoadPromise) return supabaseLoadPromise;
+  supabaseLoadPromise = (async () => {
+    if (!CONFIGURED) return null;
+    try {
+      // Jalur 1: UMD dari index.html (window.supabase.createClient).
+      if (window.supabase && typeof window.supabase.createClient === 'function') {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        return supabaseClient;
+      }
+      // Jalur 2: fallback dynamic import ESM (try/catch — gagalnya
+      // tidak mematikan UI karena ini bukan static import).
+      const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      if (mod && typeof mod.createClient === 'function') {
+        supabaseClient = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        return supabaseClient;
+      }
+      throw new Error('Supabase tidak tersedia');
+    } catch (e) {
+      supabaseLoadError = true;
+      console.error('Supabase gagal dimuat:', e);
+      return null;
+    }
+  })();
+  return supabaseLoadPromise;
+}
+function showSupabaseLoadError() {
+  // Pesan MERAH yang menetap di halaman login — bukan toast yang hilang.
+  // Banner merah + #authError (warna var(--danger) via class .error).
+  const b = document.getElementById('setupBanner');
+  if (b) {
+    b.classList.remove('warn');
+    b.classList.add('error');
+    b.innerHTML = '<strong>Supabase gagal dimuat.</strong> Periksa koneksi internet lalu muat ulang halaman. Tombol tema dan Masuk/Daftar tetap bisa diklik; masuk/daftar baru bisa setelah Supabase termuat.';
+    b.classList.remove('hidden');
+  }
+  const ae = document.getElementById('authError');
+  if (ae) showError(ae, 'Supabase gagal dimuat, periksa koneksi internet lalu muat ulang halaman.');
+}
+// Pesan yang sama untuk submit auth saat Supabase belum tersedia.
+function supabaseUnavailableMessage() {
+  if (!CONFIGURED) return 'Supabase belum diatur — isi config.js dulu (lihat README).';
+  if (supabaseLoadError) return 'Supabase gagal dimuat, periksa koneksi internet lalu muat ulang halaman.';
+  return 'Supabase masih dimuat, coba lagi sebentar lagi.';
+}
 
 // ---------- Konstanta ----------
 const ACTIVITY = { sedentari: 1.2, ringan: 1.375, sedang: 1.55, aktif: 1.725, sangat_aktif: 1.9 };
@@ -82,7 +143,12 @@ function idealWeightRange(p) {
 }
 function internalId(username) { return `${username.toLowerCase()}@bulking.app`; }
 function validUsername(u) { return /^[a-z0-9_]{3,20}$/.test(u); }
-function needSupabase() { if (!CONFIGURED) { toast('Supabase belum diatur — isi config.js dulu (lihat README).'); return true; } return false; }
+function needSupabase() {
+  if (!CONFIGURED) { toast('Supabase belum diatur — isi config.js dulu (lihat README).'); return true; }
+  if (supabaseLoadError) { toast('Supabase belum bisa dimuat, periksa koneksi lalu muat ulang halaman.'); return true; }
+  if (!supabaseClient) { toast('Supabase masih dimuat, coba lagi sebentar lagi.'); return true; }
+  return false;
+}
 
 // ---------- Auth mode (tab Masuk / Daftar, sesuai versi Muse) ----------
 let authMode = 'login';
@@ -96,7 +162,7 @@ function setAuthMode(mode) {
 
 // ---------- Auth (username + kata sandi saja) ----------
 async function doRegister() {
-  if (needSupabase()) return;
+  if (needSupabase()) { showError($('authError'), supabaseUnavailableMessage()); return; }
   const username = $('authUsername').value.trim().toLowerCase();
   const displayName = $('authDisplayName').value.trim();
   const password = $('authPassword').value;
@@ -106,9 +172,9 @@ async function doRegister() {
   $('loginBtn').disabled = true;
   try {
     // Cek duplikat username di tabel profiles.
-    const { data: existing } = await supabase.from('profiles').select('username').eq('username', username).maybeSingle();
+    const { data: existing } = await supabaseClient.from('profiles').select('username').eq('username', username).maybeSingle();
     if (existing) throw new Error('Username sudah dipakai, coba yang lain.');
-    const { data, error } = await supabase.auth.signUp({
+    const { data, error } = await supabaseClient.auth.signUp({
       email: internalId(username), password,
       options: { data: { username, display_name: displayName || username } },
     });
@@ -117,7 +183,7 @@ async function doRegister() {
     if (error) throw error;
     if (!data.user) throw new Error('Pendaftaran gagal, coba lagi.');
     // Simpan profil dasar (lengkapnya diisi di onboarding).
-    const { error: pErr } = await supabase.from('profiles').upsert({
+    const { error: pErr } = await supabaseClient.from('profiles').upsert({
       id: data.user.id, username, display_name: displayName || username,
     });
     if (pErr) throw pErr;
@@ -131,14 +197,14 @@ async function doRegister() {
 
 async function doLogin(e) {
   e.preventDefault();
-  if (needSupabase()) return;
+  if (needSupabase()) { showError($('authError'), supabaseUnavailableMessage()); return; }
   const username = $('authUsername').value.trim().toLowerCase();
   const password = $('authPassword').value;
   if (!validUsername(username)) return showError($('authError'), 'Username tidak valid.');
   hideError($('authError'));
   $('loginBtn').disabled = true;
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
       email: internalId(username), password,
     });
     if (error) throw new Error('Username atau kata sandi salah.');
@@ -150,14 +216,14 @@ async function doLogin(e) {
 }
 
 async function doLogout() {
-  if (supabase) await supabase.auth.signOut();
+  if (supabaseClient) await supabaseClient.auth.signOut();
   user = null; profile = null;
   showView('authView');
 }
 
 // ---------- Profil / onboarding ----------
 async function loadProfile(justRegistered) {
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  const { data, error } = await supabaseClient.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) { showError($('authError'), 'Gagal memuat profil.'); return; }
   profile = data;
   if (!profile || !profile.height_cm || !profile.weight_kg) {
@@ -172,6 +238,7 @@ async function loadProfile(justRegistered) {
 
 async function saveProfile(e) {
   e.preventDefault();
+  if (needSupabase()) return;
   const payload = {
     id: user.id,
     username: (profile && profile.username) || $('authUsername').value.trim().toLowerCase(),
@@ -185,11 +252,11 @@ async function saveProfile(e) {
   };
   if (!payload.display_name) return showError($('profileError'), 'Nama tampilan wajib diisi.');
   hideError($('profileError'));
-  const { error } = await supabase.from('profiles').upsert(payload);
+  const { error } = await supabaseClient.from('profiles').upsert(payload);
   if (error) return showError($('profileError'), 'Gagal menyimpan profil: ' + error.message);
   profile = { ...profile, ...payload };
   // Catat berat awal sebagai entri pertama kalau belum ada.
-  await supabase.from('weight_logs').upsert(
+  await supabaseClient.from('weight_logs').upsert(
     { user_id: user.id, date: todayStr(), weight_kg: payload.weight_kg },
     { onConflict: 'user_id,date' },
   );
@@ -224,15 +291,15 @@ function switchTab(name) {
 
 // ---------- Data ----------
 async function fetchFood(date) {
-  const { data } = await supabase.from('food_logs').select('*').eq('user_id', user.id).eq('date', date).order('created_at');
+  const { data } = await supabaseClient.from('food_logs').select('*').eq('user_id', user.id).eq('date', date).order('created_at');
   return data || [];
 }
 async function fetchFoodRange(from, to) {
-  const { data } = await supabase.from('food_logs').select('*').eq('user_id', user.id).gte('date', from).lte('date', to).order('date');
+  const { data } = await supabaseClient.from('food_logs').select('*').eq('user_id', user.id).gte('date', from).lte('date', to).order('date');
   return data || [];
 }
 async function fetchWeights() {
-  const { data } = await supabase.from('weight_logs').select('*').eq('user_id', user.id).order('date', { ascending: true });
+  const { data } = await supabaseClient.from('weight_logs').select('*').eq('user_id', user.id).order('date', { ascending: true });
   return data || [];
 }
 async function latestWeight() {
@@ -399,7 +466,8 @@ function renderPresets() {
   }));
 }
 async function addFood(item) {
-  const { error } = await supabase.from('food_logs').insert({
+  if (needSupabase()) return;
+  const { error } = await supabaseClient.from('food_logs').insert({
     user_id: user.id, date: item.date, meal_type: item.meal_type, food_name: item.name,
     calories: item.calories, protein_g: item.protein, carbs_g: item.carbs, fat_g: item.fat,
   });
@@ -420,7 +488,7 @@ async function refreshFood() {
     + `<div class="list-item"><strong>Total hari ini</strong><strong>${fmt(s.calories)} kkal · P ${fmt(s.protein, 1)} g</strong></div>`
     : '<p class="muted">Belum ada makanan di tanggal ini.</p>';
   $('foodList').querySelectorAll('[data-del-food]').forEach((b) => b.addEventListener('click', async () => {
-    await supabase.from('food_logs').delete().eq('id', b.dataset.delFood).eq('user_id', user.id);
+    await supabaseClient.from('food_logs').delete().eq('id', b.dataset.delFood).eq('user_id', user.id);
     await refreshFood();
   }));
 }
@@ -469,7 +537,7 @@ async function refreshWeight() {
       <button class="icon-btn" type="button" data-del-weight="${r.id}" title="Hapus">🗑️</button></div>`;
   }).join('') : '<p class="muted">Belum ada catatan berat.</p>';
   $('weightList').querySelectorAll('[data-del-weight]').forEach((b) => b.addEventListener('click', async () => {
-    await supabase.from('weight_logs').delete().eq('id', b.dataset.delWeight).eq('user_id', user.id);
+    await supabaseClient.from('weight_logs').delete().eq('id', b.dataset.delWeight).eq('user_id', user.id);
     await refreshWeight(); await refreshDashboard();
   }));
 }
@@ -477,7 +545,7 @@ async function refreshWeight() {
 // ---------- Latihan ----------
 async function refreshWorkouts() {
   $('workoutDate').value = $('workoutDate').value || todayStr();
-  const { data } = await supabase.from('workouts').select('*').eq('user_id', user.id).order('date', { ascending: false }).limit(60);
+  const { data } = await supabaseClient.from('workouts').select('*').eq('user_id', user.id).order('date', { ascending: false }).limit(60);
   const rows = data || [];
   $('workoutList').innerHTML = rows.length ? rows.map((r) => `
     <div class="list-item"><div><strong>${r.exercise}</strong>
@@ -485,7 +553,7 @@ async function refreshWorkouts() {
       <button class="icon-btn" type="button" data-del-workout="${r.id}" title="Hapus">🗑️</button></div>`).join('')
     : '<p class="muted">Belum ada latihan tercatat.</p>';
   $('workoutList').querySelectorAll('[data-del-workout]').forEach((b) => b.addEventListener('click', async () => {
-    await supabase.from('workouts').delete().eq('id', b.dataset.delWorkout).eq('user_id', user.id);
+    await supabaseClient.from('workouts').delete().eq('id', b.dataset.delWorkout).eq('user_id', user.id);
     await refreshWorkouts();
   }));
 }
@@ -605,6 +673,7 @@ function xlExportDateStr() {
 
 async function exportExcel() {
   if (!window.ExcelJS) { $('excelStatus').textContent = 'Library Excel belum termuat — periksa koneksi lalu coba lagi.'; return; }
+  if (needSupabase()) { $('excelStatus').textContent = 'Supabase belum bisa dimuat, periksa koneksi lalu muat ulang halaman.'; return; }
   $('excelBtn').disabled = true;
   $('excelStatus').textContent = 'Menyiapkan file Excel…';
   try {
@@ -615,7 +684,7 @@ async function exportExcel() {
     const cat = bmiCategory(bmi);
     const range = idealWeightRange(profile);
     const [allFood, weights] = await Promise.all([
-      supabase.from('food_logs').select('*').eq('user_id', user.id).order('date').order('created_at'),
+      supabaseClient.from('food_logs').select('*').eq('user_id', user.id).order('date').order('created_at'),
       fetchWeights(),
     ]);
     const foods = allFood.data || [];
@@ -756,6 +825,7 @@ async function exportExcel() {
 // BMI dan warna % target (hijau >=100%, kuning 80–99%, merah <80%).
 async function exportMonthlyExcel() {
   if (!window.ExcelJS) { $('monthlyStatus').textContent = 'Library Excel belum termuat — periksa koneksi lalu coba lagi.'; return; }
+  if (needSupabase()) { $('monthlyStatus').textContent = 'Supabase belum bisa dimuat, periksa koneksi lalu muat ulang halaman.'; return; }
   const monthStr = $('monthPicker').value || todayStr().slice(0, 7);
   const [year, month] = monthStr.split('-').map(Number);
   $('monthlyBtn').disabled = true;
@@ -763,7 +833,7 @@ async function exportMonthlyExcel() {
   try {
     const t = calcTargets(profile);
     const [allFood, weights] = await Promise.all([
-      supabase.from('food_logs').select('*').eq('user_id', user.id).order('date').order('created_at'),
+      supabaseClient.from('food_logs').select('*').eq('user_id', user.id).order('date').order('created_at'),
       fetchWeights(),
     ]);
     const foods = allFood.data || [];
@@ -921,45 +991,52 @@ function effectiveDark() {
   return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 function initTheme() {
-  const saved = localStorage.getItem('bt-theme');
-  if (saved) document.documentElement.setAttribute('data-theme', saved);
-  $('themeBtn').textContent = effectiveDark() ? '☀️' : '🌙';
-  $('themeBtn').addEventListener('click', () => {
-    const next = effectiveDark() ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('bt-theme', next);
-    $('themeBtn').textContent = next === 'dark' ? '☀️' : '🌙';
-  });
+  try {
+    const btn = $('themeBtn');
+    if (!btn) return;
+    const saved = localStorage.getItem('bt-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+    btn.textContent = effectiveDark() ? '☀️' : '🌙';
+    btn.addEventListener('click', () => {
+      try {
+        const next = effectiveDark() ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        localStorage.setItem('bt-theme', next);
+        btn.textContent = next === 'dark' ? '☀️' : '🌙';
+      } catch (e) { console.error('Gagal ganti tema:', e); }
+    });
+  } catch (e) { console.error('initTheme gagal:', e); }
 }
 
 // ---------- Init ----------
-function init() {
-  initTheme();
-  if (!CONFIGURED) {
-    const b = $('setupBanner');
-    b.innerHTML = '<strong>Supabase belum diatur.</strong> Salin <code>config.js.example</code> menjadi <code>config.js</code>, isi Project URL dan anon key dari Supabase, lalu muat ulang halaman. Panduan lengkap ada di README.';
-    b.classList.remove('hidden');
-  }
-  renderPresets();
-  $('foodDate').value = todayStr();
-  $('weightDate').value = todayStr();
-  $('workoutDate').value = todayStr();
-  $('monthPicker').value = todayStr().slice(0, 7); // bulan berjalan, YYYY-MM
-  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-  $('modeLoginBtn').addEventListener('click', () => setAuthMode('login'));
-  $('modeRegisterBtn').addEventListener('click', () => setAuthMode('register'));
-  $('authForm').addEventListener('submit', (e) => {
+// Urutan init sengaja dibuat tahan-gagal: listener UI (tema, tab
+// Masuk/Daftar, submit auth) dipasang PALING AWAL, sebelum pekerjaan
+// lain, dan tiap tahap dibungkus try/catch sendiri — satu tahap yang
+// gagal tidak boleh mematikan listener yang sudah terpasang. Supabase
+// dimuat terakhir secara async dan tidak pernah memblokir UI.
+function on(id, evt, fn) {
+  try { const el = $(id); if (el) el.addEventListener(evt, fn); }
+  catch (e) { console.error(`Listener ${id} gagal:`, e); }
+}
+function attachCoreListeners() {
+  document.querySelectorAll('[data-tab]').forEach((b) => {
+    try { b.addEventListener('click', () => switchTab(b.dataset.tab)); }
+    catch (e) { console.error('Listener data-tab gagal:', e); }
+  });
+  on('modeLoginBtn', 'click', () => setAuthMode('login'));
+  on('modeRegisterBtn', 'click', () => setAuthMode('register'));
+  on('authForm', 'submit', (e) => {
     e.preventDefault();
     if (authMode === 'login') doLogin(e);
     else doRegister();
   });
-  $('logoutBtn').addEventListener('click', doLogout);
-  $('profileForm').addEventListener('submit', saveProfile);
-  $('editProfileBtn').addEventListener('click', () => showView('onboardingView'));
-  $('excelBtn').addEventListener('click', exportExcel);
-  $('monthlyBtn').addEventListener('click', exportMonthlyExcel);
-  $('foodDate').addEventListener('change', refreshFood);
-  $('foodForm').addEventListener('submit', async (e) => {
+  on('logoutBtn', 'click', doLogout);
+  on('profileForm', 'submit', saveProfile);
+  on('editProfileBtn', 'click', () => showView('onboardingView'));
+  on('excelBtn', 'click', exportExcel);
+  on('monthlyBtn', 'click', exportMonthlyExcel);
+  on('foodDate', 'change', refreshFood);
+  on('foodForm', 'submit', async (e) => {
     e.preventDefault();
     await addFood({
       name: $('foodName').value.trim(), meal_type: $('foodMeal').value, date: $('foodDate').value || todayStr(),
@@ -968,9 +1045,10 @@ function init() {
     });
     e.target.reset(); $('foodDate').value = $('foodDate').value || todayStr();
   });
-  $('weightForm').addEventListener('submit', async (e) => {
+  on('weightForm', 'submit', async (e) => {
     e.preventDefault();
-    const { error } = await supabase.from('weight_logs').upsert(
+    if (needSupabase()) return;
+    const { error } = await supabaseClient.from('weight_logs').upsert(
       { user_id: user.id, date: $('weightDate').value, weight_kg: Number($('weightInput').value) },
       { onConflict: 'user_id,date' },
     );
@@ -978,9 +1056,10 @@ function init() {
     toast('Berat tersimpan.');
     await refreshWeight(); await refreshDashboard();
   });
-  $('workoutForm').addEventListener('submit', async (e) => {
+  on('workoutForm', 'submit', async (e) => {
     e.preventDefault();
-    const { error } = await supabase.from('workouts').insert({
+    if (needSupabase()) return;
+    const { error } = await supabaseClient.from('workouts').insert({
       user_id: user.id, date: $('workoutDate').value, exercise: $('workoutExercise').value.trim(),
       sets: Number($('workoutSets').value), reps: Number($('workoutReps').value), weight_kg: Number($('workoutWeight').value),
     });
@@ -989,17 +1068,42 @@ function init() {
     e.target.reset(); $('workoutDate').value = todayStr();
     await refreshWorkouts();
   });
-  // Sesi yang masih aktif: langsung masuk.
-  if (supabase) {
-    supabase.auth.getSession().then(async ({ data }) => {
+}
+function init() {
+  // Tahap 1 — listener UI PALING AWAL (tema + tab + auth).
+  try { initTheme(); } catch (e) { console.error('initTheme gagal:', e); }
+  try { attachCoreListeners(); } catch (e) { console.error('attachCoreListeners gagal:', e); }
+  // Tahap 2 — banner + preset + tanggal default (tahan-gagal).
+  try {
+    if (!CONFIGURED) {
+      const b = $('setupBanner');
+      b.innerHTML = '<strong>Supabase belum diatur.</strong> Salin <code>config.js.example</code> menjadi <code>config.js</code>, isi Project URL dan anon key dari Supabase, lalu muat ulang halaman. Panduan lengkap ada di README.';
+      b.classList.remove('hidden');
+      // Pesan merah yang sama di bawah form login (menetap, bukan toast).
+      showError($('authError'), 'Supabase belum diatur — isi config.js dulu (lihat README).');
+    }
+  } catch (e) { console.error('Banner setup gagal:', e); }
+  try {
+    renderPresets();
+    $('foodDate').value = todayStr();
+    $('weightDate').value = todayStr();
+    $('workoutDate').value = todayStr();
+    $('monthPicker').value = todayStr().slice(0, 7); // bulan berjalan, YYYY-MM
+  } catch (e) { console.error('Preset/tanggal gagal:', e); }
+  // Tampilkan halaman login segera — jangan tunggu Supabase.
+  try { showView('authView'); } catch (e) { console.error('showView gagal:', e); }
+  // Tahap 3 — Supabase async, tidak memblokir UI. Kalau gagal, banner
+  // memberi tahu user; listener di atas tetap berfungsi.
+  loadSupabase().then(async (client) => {
+    try {
+      if (!client) { if (CONFIGURED) showSupabaseLoadError(); return; }
+      // Sesi yang masih aktif: langsung masuk.
+      const { data } = await client.auth.getSession();
       if (data.session) { user = data.session.user; await loadProfile(false); }
-      else showView('authView');
-    });
-    supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session && user) { user = null; profile = null; showView('authView'); }
-    });
-  } else {
-    showView('authView');
-  }
+      client.auth.onAuthStateChange((_event, session) => {
+        if (!session && user) { user = null; profile = null; showView('authView'); }
+      });
+    } catch (e) { console.error('Sesi Supabase gagal:', e); }
+  });
 }
 init();

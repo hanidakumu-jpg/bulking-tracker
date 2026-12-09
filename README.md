@@ -8,6 +8,12 @@ Web bulking berbahasa Indonesia: daftar/masuk cukup **username + kata sandi** (t
 
 Tampilan paket ini disamakan dengan versi Muse: palet sage/lime (`#eef0e6` / `#5c8a00` / `#86c400` terang, `#121417` / `#c6f24e` gelap mengikuti `prefers-color-scheme`, toggle bulan manual memakai token yang sama), font condensed uppercase untuk semua judul dan angka besar, latar solid tanpa gradien/shadow (flat), kartu `rounded-3xl` (24px), halaman login terpusat 448px dengan judul tiga baris “MAKAN. / SURPLUS. / NAIK MASSA.” dan tab Masuk/Daftar, dashboard kolom tunggal 768px dengan cincin progres kalori 196px, gauge BMI 4 segmen, batang 7 hari, dan bottom nav tetap berisi Hari Ini / Makanan / Berat / Profil (log Latihan tetap ada, dibuka lewat kartu “Latihan” di dashboard). Styling file Excel tidak berubah (tetap header oranye ber-styling seperti sebelumnya).
 
+## UI tahan gagal CDN + pesan error merah (perbaikan 9 Des 2026)
+
+`app.js` sengaja **bukan** `type="module"` dan tidak memakai static import Supabase dari CDN: static import yang gagal/diblokir mematikan seluruh modul sebelum listener UI terpasang, sehingga tombol tema dan tab Masuk/Daftar tidak bereaksi sama sekali (bug yang terjadi 9 Des 2026, padahal CSS sudah live). Supabase kini dimuat non-blokir lewat script UMD di `index.html` (`window.supabase`) dengan fallback dynamic `import()` ber-`try/catch`; variabel client internal bernama `supabaseClient` (bukan `supabase`, karena bundle UMD mendeklarasikan `var supabase` di top-level dan `let supabase` akan bentrok). Listener tema, tab Masuk/Daftar, dan submit auth dipasang **paling awal** di `init()`, tiap tahap dibungkus `try/catch`, dan sesi Supabase baru diperiksa setelahnya secara async.
+
+Kalau gagal, ada keterangan **merah yang jelas dan menetap** (bukan toast yang hilang): saat Supabase gagal dimuat, muncul banner merah + teks merah di bawah form login (`#authError`, warna `var(--danger)`): “Supabase gagal dimuat, periksa koneksi internet lalu muat ulang halaman.” Submit masuk/daftar saat Supabase belum tersedia juga menampilkan pesan merah yang sama, dan login/daftar yang gagal (mis. “Username atau kata sandi salah.”) tampil merah di bawah form lewat `showError`. Semua ini sudah diuji di Chromium headless: dengan CDN diblokir total (UI tetap hidup, pesan merah tampil) dan dengan CDN aktif (client terbentuk, login gagal menampilkan pesan merah).
+
 ## Fitur
 
 - **Auth username + kata sandi saja.** Username unik (3–20 karakter, huruf/angka/underscore, disimpan lowercase). Data tiap akun terpisah.

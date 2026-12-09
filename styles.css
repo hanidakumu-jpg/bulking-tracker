@@ -121,6 +121,8 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .error { color: var(--danger); font-weight: 600; }
 .banner { padding: 12px 14px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); }
 .banner.warn { border-color: var(--fat); }
+/* Banner error (mis. Supabase gagal dimuat): merah, terlihat jelas. */
+.banner.error { border-color: var(--danger); color: var(--danger); font-weight: 600; }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 50; }
 
 /* ---------- Login ---------- */

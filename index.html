@@ -13,6 +13,10 @@
      buat file ini dari config.js.example dan isi URL + anon key Supabase.
      Kalau file tidak ada, aplikasi tetap menampilkan panduan pengaturan. -->
 <script src="./config.js"></script>
+<!-- Supabase UMD (classic script, seperti ExcelJS di atas). Kalau CDN ini
+     gagal dimuat, app.js tetap jalan dan mencoba dynamic import sebagai
+     fallback — UI tidak pernah mati karena CDN. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -252,6 +256,9 @@
   Bulking Tracker — datamu tersimpan per akun di Supabase, dengan Row Level Security aktif.
 </footer>
 
-<script type="module" src="./app.js"></script>
+<!-- app.js sengaja classic script (bukan type="module"): static import
+     ESM dari CDN yang gagal akan mematikan seluruh modul sebelum listener
+     UI terpasang. Supabase dimuat non-blokir dari dalam app.js. -->
+<script src="./app.js"></script>
 </body>
 </html>
